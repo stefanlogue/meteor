@@ -90,6 +90,15 @@ func main() {
 		}
 		commitFile = absCommitFile
 		args = args[1:]
+
+		// git also uses GIT_EDITOR for files that aren't commit messages (e.g. git-rebase-todo, TAG_EDITMSG),
+		// so hand those over to the user's regular editor
+		if !isCommitMessageFile(commitFile) {
+			if err := runFallbackEditor(commitFile); err != nil {
+				fail(ErrorString, err)
+			}
+			return
+		}
 	}
 
 	gitPath, err := getGitPath()
@@ -113,6 +122,135 @@ func main() {
 
 	var newCommit Commit
 	theme := huh.ThemeCatppuccin()
+
+	// When amending, rewording or squashing, git pre-fills the commit message file,
+	// so start from that message rather than going through the wizard
+	if commitFile != "" {
+		newCommit.Message, newCommit.Body, err = readCommitMessageFile(commitFile)
+		if err != nil {
+			fail(ErrorString, err)
+		}
+	}
+	isNewMessage := newCommit.Message == ""
+	if isNewMessage {
+		newCommit = runCommitWizard(config, theme)
+	}
+
+	doesWantToCommit := true
+	messageForm := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Value(&newCommit.Message).
+				Title("Message").
+				CharLimit(config.CommitTitleCharLimit),
+			huh.NewText().
+				Value(&newCommit.Body).
+				Title("Body").
+				CharLimit(config.CommitBodyCharLimit).
+				Lines(8),
+		),
+		huh.NewGroup(
+			huh.NewConfirm().
+				Title("Ready to commit?").
+				Affirmative("Yes!").
+				Negative("No.").
+				Value(&doesWantToCommit),
+		),
+	).WithKeyMap(&huh.KeyMap{
+		Quit: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+		Text: huh.TextKeyMap{
+			Next:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "next")),
+			NewLine: key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"), key.WithHelp("alt+enter / ctrl+j", "new line")),
+			Editor:  key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "open editor")),
+			Prev:    key.NewBinding(key.WithKeys(ShiftTab), key.WithHelp(ShiftTab, "back")),
+		},
+		Input: huh.InputKeyMap{
+			Next: key.NewBinding(key.WithKeys("enter", "tab"), key.WithHelp("enter / tab", "next")),
+		},
+		Confirm: huh.ConfirmKeyMap{
+			Toggle: key.NewBinding(key.WithKeys("left", "right", "h", "l"), key.WithHelp("left / right", "toggle")),
+			Prev:   key.NewBinding(key.WithKeys(ShiftTab), key.WithHelp(ShiftTab, "back")),
+			Submit: key.NewBinding(key.WithKeys("enter", "tab"), key.WithHelp("enter / tab", "submit")),
+		},
+	}).WithTheme(theme)
+
+	err = messageForm.Run()
+	if err != nil {
+		fail(ErrorString, err)
+	}
+
+	// wrapping joins lines together, so only wrap new bodies to avoid mangling paragraphs and trailers in existing ones
+	if isNewMessage && config.CommitBodyLineLength >= minimumCommitBodyLineLength {
+		newCommit.Body = wordWrap(newCommit.Body, config.CommitBodyLineLength)
+	}
+
+	if len(newCommit.Coauthors) > 0 {
+		newCommit.Body = newCommit.Body + cfg.BuildCoAuthorString(newCommit.Coauthors)
+	}
+
+	rawCommitCommand, printableCommitCommand := buildCommitCommand(newCommit.Message, newCommit.Body, args)
+
+	if util.IsFlagPassed(AsGitEditor) {
+		// We intent to do the commit
+		if doesWantToCommit {
+			// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have
+			if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o644); err != nil {
+				// In case of failure, give the regular error-ish output to the end-user so no inputs are lost
+				writeToClipboard(printableCommitCommand)
+
+				fail(
+					"\n%s\n%s\n\n%s\n\n",
+					color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
+					color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
+					color.BlueString(printableCommitCommand),
+				)
+
+				return
+			}
+
+			// we wrote the commit message file, nothing left for us to do, success!
+
+			return
+		}
+
+		// end-user decided to abort the commit, which mean we don't write the git commit message file (.git/COMMIT_EDITMSG)
+		// which will make git abort the operation
+
+		writeToClipboard(printableCommitCommand)
+		fmt.Printf(
+			"\n%s\n\n%s\n%s\n\n",
+			color.RedString("Commit aborted."),
+			color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
+			color.BlueString(printableCommitCommand))
+
+		return
+	}
+
+	if doesWantToCommit {
+		err := commit(rawCommitCommand)
+		if err != nil {
+			writeToClipboard(printableCommitCommand)
+			fail(
+				"\n%s\n%s\n\n%s\n\n",
+				color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
+				color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
+				color.BlueString(printableCommitCommand),
+			)
+		}
+	} else {
+		writeToClipboard(printableCommitCommand)
+		fmt.Printf(
+			"\n%s\n\n%s\n%s\n\n",
+			color.RedString("Commit aborted."),
+			color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
+			color.BlueString(printableCommitCommand))
+	}
+}
+
+// runCommitWizard asks the user for the parts of the commit and builds the commit message from the template
+func runCommitWizard(config LoadConfigReturn, theme *huh.Theme) Commit {
+	var newCommit Commit
+	var err error
 	if config.ShowIntro && !skipIntro {
 		introForm := huh.NewForm(
 			huh.NewGroup(
@@ -271,114 +409,7 @@ func main() {
 	}
 	newCommit.Message = buf.String()
 
-	doesWantToCommit := true
-	messageForm := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().
-				Value(&newCommit.Message).
-				Title("Message").
-				CharLimit(config.CommitTitleCharLimit),
-			huh.NewText().
-				Value(&newCommit.Body).
-				Title("Body").
-				CharLimit(config.CommitBodyCharLimit).
-				Lines(8),
-		),
-		huh.NewGroup(
-			huh.NewConfirm().
-				Title("Ready to commit?").
-				Affirmative("Yes!").
-				Negative("No.").
-				Value(&doesWantToCommit),
-		),
-	).WithKeyMap(&huh.KeyMap{
-		Quit: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
-		Text: huh.TextKeyMap{
-			Next:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "next")),
-			NewLine: key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"), key.WithHelp("alt+enter / ctrl+j", "new line")),
-			Editor:  key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "open editor")),
-			Prev:    key.NewBinding(key.WithKeys(ShiftTab), key.WithHelp(ShiftTab, "back")),
-		},
-		Input: huh.InputKeyMap{
-			Next: key.NewBinding(key.WithKeys("enter", "tab"), key.WithHelp("enter / tab", "next")),
-		},
-		Confirm: huh.ConfirmKeyMap{
-			Toggle: key.NewBinding(key.WithKeys("left", "right", "h", "l"), key.WithHelp("left / right", "toggle")),
-			Prev:   key.NewBinding(key.WithKeys(ShiftTab), key.WithHelp(ShiftTab, "back")),
-			Submit: key.NewBinding(key.WithKeys("enter", "tab"), key.WithHelp("enter / tab", "submit")),
-		},
-	}).WithTheme(theme)
-
-	err = messageForm.Run()
-	if err != nil {
-		fail(ErrorString, err)
-	}
-
-	if config.CommitBodyLineLength >= minimumCommitBodyLineLength {
-		newCommit.Body = wordWrap(newCommit.Body, config.CommitBodyLineLength)
-	}
-
-	if len(newCommit.Coauthors) > 0 {
-		newCommit.Body = newCommit.Body + cfg.BuildCoAuthorString(newCommit.Coauthors)
-	}
-
-	rawCommitCommand, printableCommitCommand := buildCommitCommand(newCommit.Message, newCommit.Body, args)
-
-	if util.IsFlagPassed(AsGitEditor) {
-		// We intent to do the commit
-		if doesWantToCommit {
-			// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have
-			if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o644); err != nil {
-				// In case of failure, give the regular error-ish output to the end-user so no inputs are lost
-				writeToClipboard(printableCommitCommand)
-
-				fail(
-					"\n%s\n%s\n\n%s\n\n",
-					color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
-					color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
-					color.BlueString(printableCommitCommand),
-				)
-
-				return
-			}
-
-			// we wrote the commit message file, nothing left for us to do, success!
-
-			return
-		}
-
-		// end-user decided to abort the commit, which mean we don't write the git commit message file (.git/COMMIT_EDITMSG)
-		// which will make git abort the operation
-
-		writeToClipboard(printableCommitCommand)
-		fmt.Printf(
-			"\n%s\n\n%s\n%s\n\n",
-			color.RedString("Commit aborted."),
-			color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
-			color.BlueString(printableCommitCommand))
-
-		return
-	}
-
-	if doesWantToCommit {
-		err := commit(rawCommitCommand)
-		if err != nil {
-			writeToClipboard(printableCommitCommand)
-			fail(
-				"\n%s\n%s\n\n%s\n\n",
-				color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
-				color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
-				color.BlueString(printableCommitCommand),
-			)
-		}
-	} else {
-		writeToClipboard(printableCommitCommand)
-		fmt.Printf(
-			"\n%s\n\n%s\n%s\n\n",
-			color.RedString("Commit aborted."),
-			color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
-			color.BlueString(printableCommitCommand))
-	}
+	return newCommit
 }
 
 // writeToClipboard writes a string to the clipboard
