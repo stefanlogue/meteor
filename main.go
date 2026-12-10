@@ -91,7 +91,7 @@ func main() {
 		commitFile = absCommitFile
 		args = args[1:]
 
-		// git also uses GIT_EDITOR for files that aren't commit messages (e.g. git-rebase-todo, TAG_EDITMSG),
+		// git also uses GIT_EDITOR for files that aren't commit messages (e.g. interactive rebase instructions, TAG_EDITMSG),
 		// so hand those over to the user's regular editor
 		if !isCommitMessageFile(commitFile) {
 			if err := runFallbackEditor(commitFile); err != nil {
@@ -194,7 +194,7 @@ func main() {
 		// We intent to do the commit
 		if doesWantToCommit {
 			// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have
-			if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o644); err != nil {
+			if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o600); err != nil {
 				// In case of failure, give the regular error-ish output to the end-user so no inputs are lost
 				writeToClipboard(printableCommitCommand)
 
