@@ -82,16 +82,7 @@ func main() {
 	// If we're operating in GIT_EDITOR="meteor --as-git-editor" mode, the first argument is the path (.git/COMMIT_EDITMSG)
 	// where we should write the git commit message, so we shift that from args before constructing the end-user command line
 	if util.IsFlagPassed(AsGitEditor) {
-		if len(args) == 0 {
-			fail("--%s expects the commit message file path as an argument", AsGitEditor)
-		}
-		// resolve the path now, as we change directory to the git root below
-		absCommitFile, err := filepath.Abs(args[0])
-		if err != nil {
-			fail(ErrorString, err)
-		}
-		commitFile = absCommitFile
-		args = args[1:]
+		commitFile, args = splitCommitFileArg(args)
 
 		// git also uses GIT_EDITOR for files that aren't commit messages (e.g. interactive rebase instructions, TAG_EDITMSG),
 		// so hand those over to the user's regular editor
@@ -103,6 +94,42 @@ func main() {
 		}
 	}
 
+	changeToGitRoot()
+
+	config, err := loadConfig(AFS)
+	if err != nil {
+		fail(ErrorString, err)
+	}
+
+	theme := huh.ThemeCatppuccin()
+	newCommit, isNewMessage := startCommit(config, theme, commitFile)
+	doesWantToCommit := runMessageForm(config, theme, &newCommit)
+
+	// wrapping joins lines together, so only wrap new bodies to avoid mangling paragraphs and trailers in existing ones
+	if isNewMessage && config.CommitBodyLineLength >= minimumCommitBodyLineLength {
+		newCommit.Body = wordWrap(newCommit.Body, config.CommitBodyLineLength)
+	}
+
+	newCommit.Body = cfg.AppendTrailers(newCommit.Body, buildTrailers(config, newCommit))
+
+	finishCommit(newCommit, args, commitFile, doesWantToCommit)
+}
+
+// splitCommitFileArg returns the commit message file path git passes to its editor, and the remaining args
+func splitCommitFileArg(args []string) (string, []string) {
+	if len(args) == 0 {
+		fail("--%s expects the commit message file path as an argument", AsGitEditor)
+	}
+	// resolve the path now, as we change directory to the git root later
+	commitFile, err := filepath.Abs(args[0])
+	if err != nil {
+		fail(ErrorString, err)
+	}
+	return commitFile, args[1:]
+}
+
+// changeToGitRoot changes the working directory to the root of the git repository
+func changeToGitRoot() {
 	gitPath, err := getGitPath()
 	if err != nil {
 		fail(ErrorString, err)
@@ -116,28 +143,30 @@ func main() {
 	if err := os.Chdir(gitRoot); err != nil {
 		fail("Could not change directory: %s", err)
 	}
+}
 
-	config, err := loadConfig(AFS)
-	if err != nil {
-		fail(ErrorString, err)
-	}
-
+// startCommit returns the commit to edit, and whether it's a new message from the wizard
+// rather than one git pre-filled in the commit message file
+func startCommit(config LoadConfigReturn, theme *huh.Theme, commitFile string) (Commit, bool) {
 	var newCommit Commit
-	theme := huh.ThemeCatppuccin()
 
 	// When amending, rewording or squashing, git pre-fills the commit message file,
 	// so start from that message rather than going through the wizard
 	if commitFile != "" {
+		var err error
 		newCommit.Message, newCommit.Body, err = readCommitMessageFile(commitFile)
 		if err != nil {
 			fail(ErrorString, err)
 		}
 	}
-	isNewMessage := newCommit.Message == ""
-	if isNewMessage {
-		newCommit = runCommitWizard(config, theme)
+	if newCommit.Message != "" {
+		return newCommit, false
 	}
+	return runCommitWizard(config, theme), true
+}
 
+// runMessageForm lets the user edit the message and body, and returns whether they want to commit
+func runMessageForm(config LoadConfigReturn, theme *huh.Theme, newCommit *Commit) bool {
 	doesWantToCommit := true
 	messageForm := huh.NewForm(
 		huh.NewGroup(
@@ -176,75 +205,52 @@ func main() {
 		},
 	}).WithTheme(theme)
 
-	err = messageForm.Run()
-	if err != nil {
+	if err := messageForm.Run(); err != nil {
 		fail(ErrorString, err)
 	}
+	return doesWantToCommit
+}
 
-	// wrapping joins lines together, so only wrap new bodies to avoid mangling paragraphs and trailers in existing ones
-	if isNewMessage && config.CommitBodyLineLength >= minimumCommitBodyLineLength {
-		newCommit.Body = wordWrap(newCommit.Body, config.CommitBodyLineLength)
-	}
-
-	newCommit.Body = cfg.AppendTrailers(newCommit.Body, buildTrailers(config, newCommit))
-
+// finishCommit commits, or in GIT_EDITOR mode writes the commit message file for git to commit,
+// unless the user aborted, in which case it copies the commit command to the clipboard for later
+func finishCommit(newCommit Commit, args []string, commitFile string, doesWantToCommit bool) {
 	rawCommitCommand, printableCommitCommand := buildCommitCommand(newCommit.Message, newCommit.Body, args)
 
-	if util.IsFlagPassed(AsGitEditor) {
-		// We intent to do the commit
-		if doesWantToCommit {
-			// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have
-			if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o600); err != nil {
-				// In case of failure, give the regular error-ish output to the end-user so no inputs are lost
-				writeToClipboard(printableCommitCommand)
-
-				fail(
-					"\n%s\n%s\n\n%s\n\n",
-					color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
-					color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
-					color.BlueString(printableCommitCommand),
-				)
-
-				return
-			}
-
-			// we wrote the commit message file, nothing left for us to do, success!
-
-			return
+	switch {
+	case !doesWantToCommit:
+		// in GIT_EDITOR mode, not writing the commit message file (.git/COMMIT_EDITMSG) makes git abort the commit
+		abortCommit(printableCommitCommand)
+	case commitFile != "":
+		// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have
+		if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o600); err != nil {
+			failCommit(printableCommitCommand, err)
 		}
-
-		// end-user decided to abort the commit, which mean we don't write the git commit message file (.git/COMMIT_EDITMSG)
-		// which will make git abort the operation
-
-		writeToClipboard(printableCommitCommand)
-		fmt.Printf(
-			"\n%s\n\n%s\n%s\n\n",
-			color.RedString("Commit aborted."),
-			color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
-			color.BlueString(printableCommitCommand))
-
-		return
-	}
-
-	if doesWantToCommit {
-		err := commit(rawCommitCommand)
-		if err != nil {
-			writeToClipboard(printableCommitCommand)
-			fail(
-				"\n%s\n%s\n\n%s\n\n",
-				color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
-				color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
-				color.BlueString(printableCommitCommand),
-			)
+	default:
+		if err := commit(rawCommitCommand); err != nil {
+			failCommit(printableCommitCommand, err)
 		}
-	} else {
-		writeToClipboard(printableCommitCommand)
-		fmt.Printf(
-			"\n%s\n\n%s\n%s\n\n",
-			color.RedString("Commit aborted."),
-			color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
-			color.BlueString(printableCommitCommand))
 	}
+}
+
+// failCommit copies the commit command to the clipboard so no inputs are lost, then exits with the error
+func failCommit(printableCommitCommand string, err error) {
+	writeToClipboard(printableCommitCommand)
+	fail(
+		"\n%s\n%s\n\n%s\n\n",
+		color.RedString(fmt.Sprintf("It looks like the commit failed.\nError: %s", err)),
+		color.YellowString("To run it again without going through meteor's wizard, simply run the following command (I've copied it to your clipboard!):"),
+		color.BlueString(printableCommitCommand),
+	)
+}
+
+// abortCommit copies the commit command to the clipboard so the user can run it again later
+func abortCommit(printableCommitCommand string) {
+	writeToClipboard(printableCommitCommand)
+	fmt.Printf(
+		"\n%s\n\n%s\n%s\n\n",
+		color.RedString("Commit aborted."),
+		color.YellowString("I've copied the following command to your clipboard, so you can run it again later:"),
+		color.BlueString(printableCommitCommand))
 }
 
 // runCommitWizard asks the user for the parts of the commit and builds the commit message from the template
