@@ -100,7 +100,8 @@ func getEditor() string {
 // in the same way git does so that editors with arguments (e.g. "code --wait") work
 func runFallbackEditor(path string) error {
 	editor := getEditor()
-	cmd := exec.Command("sh", "-c", editor+` "$@"`, editor, path) // #nosec G204 -- runs the user's own editor, the same way git does (NOSONAR)
+	// #nosec G204 -- runs the user's own editor, the same way git does
+	cmd := exec.Command("sh", "-c", editor+` "$@"`, editor, path) // NOSONAR
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

@@ -250,103 +250,150 @@ func main() {
 // runCommitWizard asks the user for the parts of the commit and builds the commit message from the template
 func runCommitWizard(config LoadConfigReturn, theme *huh.Theme) Commit {
 	var newCommit Commit
-	var err error
 	if config.ShowIntro && !skipIntro {
-		introForm := huh.NewForm(
-			huh.NewGroup(
-				splashScreen(),
-			),
-		)
-		if err := introForm.Run(); err != nil {
-			fail(ErrorString, err)
-		}
+		runIntroForm()
 	}
 	if len(config.Boards) > 0 {
-		boardForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewSelect[string]().
-					Title("Board").
-					Description("Select the board for this commit").
-					Options(config.Boards...).
-					Value(&newCommit.Board),
-			).WithHideFunc(func() bool {
-				return len(config.Boards) < 1
-			}),
-		).WithTheme(theme)
+		runBoardForm(config, theme, &newCommit)
+	}
+	if hasBoard(newCommit.Board) {
+		runTicketNumberForm(config, theme, &newCommit)
+	}
+	runMainForm(config, theme, &newCommit)
+	newCommit.Message = buildMessage(config, newCommit)
 
-		err = boardForm.Run()
-		if err != nil {
-			fail(ErrorString, err)
-		}
+	return newCommit
+}
+
+// hasBoard reports whether a board was chosen for the commit
+func hasBoard(board string) bool {
+	return len(board) > 0 && board != "NONE"
+}
+
+// runIntroForm shows the splash screen
+func runIntroForm() {
+	introForm := huh.NewForm(
+		huh.NewGroup(
+			splashScreen(),
+		),
+	)
+	if err := introForm.Run(); err != nil {
+		fail(ErrorString, err)
+	}
+}
+
+// runBoardForm asks the user which board the commit is for
+func runBoardForm(config LoadConfigReturn, theme *huh.Theme, newCommit *Commit) {
+	boardForm := huh.NewForm(
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Board").
+				Description("Select the board for this commit").
+				Options(config.Boards...).
+				Value(&newCommit.Board),
+		).WithHideFunc(func() bool {
+			return len(config.Boards) < 1
+		}),
+	).WithTheme(theme)
+
+	if err := boardForm.Run(); err != nil {
+		fail(ErrorString, err)
+	}
+}
+
+// runTicketNumberForm asks the user for the ticket number, suggesting one from the current branch or recent commits
+func runTicketNumberForm(config LoadConfigReturn, theme *huh.Theme, newCommit *Commit) {
+	ticketNumber := getGitTicketNumber(newCommit.Board)
+
+	if ticketNumber == "" {
+		newCommit.TicketNumber = fmt.Sprintf("%s-", newCommit.Board)
+	} else {
+		newCommit.TicketNumber = ticketNumber
 	}
 
-	if len(newCommit.Board) > 0 && newCommit.Board != "NONE" {
-		ticketNumber := getGitTicketNumber(newCommit.Board)
+	ticketNumberForm := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().
+				Title("Ticket number").
+				Description("The ticket number associated with this commit").
+				CharLimit(24).
+				Value(&newCommit.TicketNumber),
+		).WithHideFunc(func() bool {
+			return len(config.Boards) < 1
+		}),
+	).WithTheme(theme)
 
-		if ticketNumber == "" {
-			newCommit.TicketNumber = fmt.Sprintf("%s-", newCommit.Board)
-		} else {
-			newCommit.TicketNumber = ticketNumber
-		}
-
-		ticketNumberForm := huh.NewForm(
-			huh.NewGroup(
-				huh.NewInput().
-					Title("Ticket number").
-					Description("The ticket number associated with this commit").
-					CharLimit(24).
-					Value(&newCommit.TicketNumber),
-			).WithHideFunc(func() bool {
-				return len(config.Boards) < 1
-			}),
-		).WithTheme(theme)
-
-		err = ticketNumberForm.Run()
-		if err != nil {
-			fail(ErrorString, err)
-		}
+	if err := ticketNumberForm.Run(); err != nil {
+		fail(ErrorString, err)
 	}
+}
 
-	var typeInput huh.Field
+// buildTypeInput returns a text input with suggestions if custom prefixes are allowed, otherwise a select input
+func buildTypeInput(config LoadConfigReturn, newCommit *Commit) huh.Field {
 	if config.AllowCustomPrefixes {
-		typeInput = huh.NewInput().
+		return huh.NewInput().
 			Title("Type").
 			Description("Select the type of change that you're committing").
 			CharLimit(16).
 			Suggestions(config.Prefixes).
 			Value(&newCommit.Type)
-	} else {
-		typeInput = huh.NewSelect[string]().
-			Title("Type").
-			Description("Select the type of change that you're committing").
-			Options(config.SelectablePrefixes...).
-			Value(&newCommit.Type)
 	}
+	return huh.NewSelect[string]().
+		Title("Type").
+		Description("Select the type of change that you're committing").
+		Options(config.SelectablePrefixes...).
+		Value(&newCommit.Type)
+}
 
-	// if the user has specified scopes in their config and allowCustomScopes is true, use a text input with suggestions
-	// if the user has specified scopes in their config and allowCustomScopes is false, use a select input
-	// otherwise use a text input
-	var scopeInput huh.Field
+// buildScopeInput returns the input for the commit scope:
+// if the user has specified scopes in their config and allowCustomScopes is true, use a text input with suggestions
+// if the user has specified scopes in their config and allowCustomScopes is false, use a select input
+// otherwise use a text input
+func buildScopeInput(config LoadConfigReturn, newCommit *Commit) huh.Field {
 	if config.AllowCustomScopes && len(config.ScopeStrings) > 0 {
-		scopeInput = huh.NewInput().
+		return huh.NewInput().
 			Title("Scope").
 			Description("Specify a scope of the changes").
 			CharLimit(16).
 			Suggestions(config.ScopeStrings).
 			Value(&newCommit.Scope)
-	} else if len(config.Scopes) > 0 {
-		scopeInput = huh.NewSelect[string]().
+	}
+	if len(config.Scopes) > 0 {
+		return huh.NewSelect[string]().
 			Title("Scope").
 			Description("Choose a scope for the changes").
 			Options(config.Scopes...).
 			Value(&newCommit.Scope)
-	} else {
-		scopeInput = huh.NewInput().
-			Title("Scope").
-			Description("Specify a scope of the changes").
-			CharLimit(16).
-			Value(&newCommit.Scope)
 	}
+	return huh.NewInput().
+		Title("Scope").
+		Description("Specify a scope of the changes").
+		CharLimit(16).
+		Value(&newCommit.Scope)
+}
+
+// buildCoAuthorOptions returns the coauthors from the config, plus contributors from git if enabled
+func buildCoAuthorOptions(config LoadConfigReturn) []huh.Option[string] {
+	coAuthors := config.Coauthors
+	if config.ReadContributorsFromGit {
+		additional, err := getComitters([]string{})
+		if err != nil {
+			fail(ErrorString, err)
+		}
+		for _, s := range additional {
+			coAuthors = append(coAuthors, huh.NewOption(s, s))
+		}
+	}
+	if len(coAuthors) > 0 {
+		coAuthors = util.PrependItem(coAuthors, huh.NewOption("no coauthors", "none"))
+	}
+	return coAuthors
+}
+
+// runMainForm asks the user for the type, scope, breaking change and coauthors of the commit
+func runMainForm(config LoadConfigReturn, theme *huh.Theme, newCommit *Commit) {
+	typeInput := buildTypeInput(config, newCommit)
+	scopeInput := buildScopeInput(config, newCommit)
 
 	// if the user has specified for asking breaking change, add a confirm input to the main group
 	var mainGroup *huh.Group
@@ -364,20 +411,7 @@ func runCommitWizard(config LoadConfigReturn, theme *huh.Theme) Commit {
 			scopeInput,
 		)
 	}
-	coAuthors := config.Coauthors
-	if config.ReadContributorsFromGit {
-		additional, err := getComitters([]string{})
-		if err != nil {
-			fail(ErrorString, err)
-		} else {
-			for _, s := range additional {
-				coAuthors = append(coAuthors, huh.NewOption(s, s))
-			}
-		}
-	}
-	if len(coAuthors) > 0 {
-		coAuthors = util.PrependItem(coAuthors, huh.NewOption("no coauthors", "none"))
-	}
+	coAuthors := buildCoAuthorOptions(config)
 	mainForm := huh.NewForm(
 		mainGroup,
 		huh.NewGroup(
@@ -391,25 +425,24 @@ func runCommitWizard(config LoadConfigReturn, theme *huh.Theme) Commit {
 		}),
 	).WithTheme(theme)
 
-	err = mainForm.Run()
-	if err != nil {
+	if err := mainForm.Run(); err != nil {
 		fail(ErrorString, err)
 	}
+}
 
+// buildMessage builds the commit message from the configured template
+func buildMessage(config LoadConfigReturn, newCommit Commit) string {
 	var tmpl *template.Template
-	if len(newCommit.Board) > 0 && newCommit.Board != "NONE" {
+	if hasBoard(newCommit.Board) {
 		tmpl = template.Must(template.New("message").Parse(config.MessageWithTicketTemplate))
 	} else {
 		tmpl = template.Must(template.New("message").Parse(config.MessageTemplate))
 	}
 	buf := new(bytes.Buffer)
-	err = tmpl.Execute(buf, newCommit)
-	if err != nil {
+	if err := tmpl.Execute(buf, newCommit); err != nil {
 		fail(ErrorString, err)
 	}
-	newCommit.Message = buf.String()
-
-	return newCommit
+	return buf.String()
 }
 
 // writeToClipboard writes a string to the clipboard
