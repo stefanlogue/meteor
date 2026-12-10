@@ -158,6 +158,38 @@ parentheses
 
 `messageWithTicketTemplate` also additionally takes `@ticket`
 
+### Trailers
+
+meteor adds [trailers](https://git-scm.com/docs/git-interpret-trailers) to the
+end of the commit message, in this order:
+
+- `BREAKING-CHANGE: <description>`: when you mark a commit as a breaking change,
+meteor asks you to describe it. Leave the description blank to skip the
+trailer. Passing `--skip-breaking-change` (`-b`) skips both the question and
+the trailer.
+- `<key>: <ticket>`: set `ticketTrailer` to the key you'd like the ticket
+number added under. This pairs well with a `messageWithTicketTemplate` that
+leaves out `@ticket`, if you'd rather keep the ticket out of the commit title:
+
+  ```json
+  {
+    "ticketTrailer": "Issue",
+    "messageWithTicketTemplate": "@type(@scope): @message"
+  }
+  ```
+
+- `Co-authored-by: <coauthor>`: one for each coauthor you select.
+
+For example:
+
+```text
+feat(api)!: remove the v1 endpoints
+
+BREAKING-CHANGE: the v1 endpoints have been removed, use v2 instead
+Issue: ABC-123
+Co-authored-by: John Doe <john.doe@email.com>
+```
+
 ### Intro
 
 If you want to skip the intro screen to save a keypress, add the following to
