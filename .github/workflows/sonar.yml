@@ -1,0 +1,110 @@
+name: Sonar
+
+# Runs the SonarQube Cloud scan once Static Analysis has finished, using the coverage and gosec
+# reports it uploads. Pull requests from forks don't get secrets, so the scan can't run there.
+#
+# workflow_run always runs this file from the default branch, with access to secrets. The pull
+# request's code is checked out only for the scanner to read: nothing from it is built or run,
+# and the Sonar configuration comes from the default branch rather than the pull request.
+on:
+  workflow_run:
+    workflows: [Static Analysis]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  sonar:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Sonar inputs
+        uses: actions/download-artifact@v8
+        with:
+          name: sonar-inputs
+          path: ${{ runner.temp }}/sonar-inputs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Get pull request details
+        id: pr
+        if: github.event.workflow_run.event == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # pr-number was written by the pull request's own run, so make sure it's a number
+          # and that it names the pull request whose commit triggered this run
+          pr_number="$(cat "$RUNNER_TEMP/sonar-inputs/pr-number")"
+          if [[ ! "$pr_number" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid pull request number"
+            exit 1
+          fi
+          pr="$(gh api "repos/$REPO/pulls/$pr_number")"
+          if [[ "$(jq -r .head.sha <<< "$pr")" != "$HEAD_SHA" ]]; then
+            echo "::notice::Pull request #$pr_number has newer commits, which will be scanned by their own run"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ref=refs/pull/$pr_number/head" >> "$GITHUB_OUTPUT"
+          echo "params=$(jq -c '{"sonar.pullrequest.key": (.number | tostring), "sonar.pullrequest.branch": .head.ref, "sonar.pullrequest.base": .base.ref}' <<< "$pr")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.pr.outputs.skip != 'true'
+        with:
+          ref: ${{ steps.pr.outputs.ref || github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          # Fork code is only read by the scanner below, never built or run
+          allow-unsafe-pr-checkout: true
+
+      - name: Prepare scan
+        id: prepare
+        if: steps.pr.outputs.skip != 'true'
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_PARAMS: ${{ steps.pr.outputs.params }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]]; then
+            echo "::notice::The pull request has newer commits, which will be scanned by their own run"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Use the default branch's Sonar config rather than the pull request's
+          git show "origin/$DEFAULT_BRANCH:sonar-project.properties" > sonar-project.properties
+
+          # Remove symlinks so the scanner can't be pointed at files outside the checkout
+          find . -type l -not -path "./.git/*" -print -delete
+
+          # Only use the reports from Static Analysis, and only if they're regular files
+          rm -f cov.out report.json
+          for report in cov.out report.json; do
+            src="$RUNNER_TEMP/sonar-inputs/$report"
+            if [[ -f "$src" && ! -L "$src" ]]; then
+              cp "$src" "$report"
+            fi
+          done
+
+          # Set the project here rather than in sonar-project.properties, as these override it
+          pr_params="${PR_PARAMS:-}"
+          if [[ -z "$pr_params" ]]; then
+            pr_params='{}'
+          fi
+          echo "params=$(jq -c -n --argjson pr "$pr_params" '{"sonar.organization": "stefanlogue", "sonar.projectKey": "stefanlogue_meteor"} + $pr')" >> "$GITHUB_OUTPUT"
+
+      - name: SonarQube Scan
+        if: steps.pr.outputs.skip != 'true' && steps.prepare.outputs.skip != 'true'
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+          SONAR_SCANNER_JSON_PARAMS: ${{ steps.prepare.outputs.params }}

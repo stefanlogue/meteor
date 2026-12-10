@@ -17,7 +17,7 @@ jobs:
         with:
           go-version: 1.22.1
       - name: Install dependencies
-        run: go get .
+        run: go mod download
       - name: build
         run: go build -v ./...
   test:
@@ -29,15 +29,27 @@ jobs:
         with:
           go-version: 1.22.1
       - name: Install dependencies
-        run: go get .
+        run: go mod download
       - name: test
         run: go test -coverprofile=cov.out ./...
       - name: Run Gosec Security Scanner
         uses: securego/gosec@master
         with:
           args: -no-fail -fmt=sonarqube -out report.json ./...
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@v5.2.0
+      # Secrets aren't available to pull requests from forks, so the Sonar scan itself runs in sonar.yml,
+      # which picks up these reports once this workflow has finished
+      - name: Save pull request number
+        if: github.event_name == 'pull_request'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: echo "$PR_NUMBER" > pr-number
+      - name: Upload Sonar inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: sonar-inputs
+          path: |
+            cov.out
+            report.json
+            pr-number
+          if-no-files-found: ignore
+          retention-days: 1
