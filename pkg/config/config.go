@@ -24,6 +24,7 @@ type Config struct {
 	ReadContributorsFromGit   *bool     `json:"readContributorsFromGit"`
 	AllowCustomPrefixes       *bool     `json:"allowCustomPrefixes"`
 	AllowCustomScopes         *bool     `json:"allowCustomScopes"`
+	TicketTrailer             *string   `json:"ticketTrailer"`
 }
 
 // New returns a new Config

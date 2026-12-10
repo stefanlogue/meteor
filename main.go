@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/template"
 	"time"
 
@@ -21,14 +22,15 @@ import (
 )
 
 type Commit struct {
-	Board            string
-	TicketNumber     string
-	Type             string
-	Scope            string
-	Message          string
-	Body             string
-	Coauthors        []string
-	IsBreakingChange bool
+	Board                     string
+	TicketNumber              string
+	Type                      string
+	Scope                     string
+	Message                   string
+	Body                      string
+	Coauthors                 []string
+	IsBreakingChange          bool
+	BreakingChangeDescription string
 }
 
 var (
@@ -184,9 +186,7 @@ func main() {
 		newCommit.Body = wordWrap(newCommit.Body, config.CommitBodyLineLength)
 	}
 
-	if len(newCommit.Coauthors) > 0 {
-		newCommit.Body = newCommit.Body + cfg.BuildCoAuthorString(newCommit.Coauthors)
-	}
+	newCommit.Body = cfg.AppendTrailers(newCommit.Body, buildTrailers(config, newCommit))
 
 	rawCommitCommand, printableCommitCommand := buildCommitCommand(newCommit.Message, newCommit.Body, args)
 
@@ -395,39 +395,61 @@ func runMainForm(config LoadConfigReturn, theme *huh.Theme, newCommit *Commit) {
 	typeInput := buildTypeInput(config, newCommit)
 	scopeInput := buildScopeInput(config, newCommit)
 
-	// if the user has specified for asking breaking change, add a confirm input to the main group
-	var mainGroup *huh.Group
-	if skipBreakingChange {
-		mainGroup = huh.NewGroup(typeInput, scopeInput)
-	} else {
-		mainGroup = huh.NewGroup(
-			typeInput,
-			huh.NewConfirm().
-				Title("Breaking Change").
-				Description("Is this a breaking change?").
-				Affirmative("Yes!").
-				Negative("Nope.").
-				Value(&newCommit.IsBreakingChange),
-			scopeInput,
-		)
+	// if the user has specified for asking breaking change, add a confirm input to the main group,
+	// followed by a group asking for a description of the breaking change if it is one
+	groups := []*huh.Group{huh.NewGroup(typeInput, scopeInput)}
+	if !skipBreakingChange {
+		groups = []*huh.Group{
+			huh.NewGroup(
+				typeInput,
+				huh.NewConfirm().
+					Title("Breaking Change").
+					Description("Is this a breaking change?").
+					Affirmative("Yes!").
+					Negative("Nope.").
+					Value(&newCommit.IsBreakingChange),
+				scopeInput,
+			),
+			huh.NewGroup(
+				huh.NewInput().
+					Title("Breaking change description").
+					Description("Describe the breaking change (leave blank to skip)").
+					Value(&newCommit.BreakingChangeDescription),
+			).WithHideFunc(func() bool {
+				return !newCommit.IsBreakingChange
+			}),
+		}
 	}
 	coAuthors := buildCoAuthorOptions(config)
-	mainForm := huh.NewForm(
-		mainGroup,
-		huh.NewGroup(
-			huh.NewMultiSelect[string]().
-				Title("Coauthors").
-				Description("Select any coauthors for this commit").
-				Options(coAuthors...).
-				Value(&newCommit.Coauthors),
-		).WithHideFunc(func() bool {
-			return len(coAuthors) < 1
-		}),
-	).WithTheme(theme)
+	groups = append(groups, huh.NewGroup(
+		huh.NewMultiSelect[string]().
+			Title("Coauthors").
+			Description("Select any coauthors for this commit").
+			Options(coAuthors...).
+			Value(&newCommit.Coauthors),
+	).WithHideFunc(func() bool {
+		return len(coAuthors) < 1
+	}))
+	mainForm := huh.NewForm(groups...).WithTheme(theme)
 
 	if err := mainForm.Run(); err != nil {
 		fail(ErrorString, err)
 	}
+}
+
+// buildTrailers returns the trailers for the commit: the breaking change description,
+// the ticket number if a ticket trailer is configured, and any coauthors
+func buildTrailers(config LoadConfigReturn, newCommit Commit) []cfg.Trailer {
+	var trailers []cfg.Trailer
+	breakingChangeDescription := strings.TrimSpace(newCommit.BreakingChangeDescription)
+	if newCommit.IsBreakingChange && breakingChangeDescription != "" {
+		trailers = append(trailers, cfg.Trailer{Key: "BREAKING-CHANGE", Value: breakingChangeDescription})
+	}
+	ticketNumber := strings.TrimSpace(newCommit.TicketNumber)
+	if config.TicketTrailer != "" && hasBoard(newCommit.Board) && ticketNumber != "" {
+		trailers = append(trailers, cfg.Trailer{Key: config.TicketTrailer, Value: ticketNumber})
+	}
+	return append(trailers, cfg.CoAuthorTrailers(newCommit.Coauthors)...)
 }
 
 // buildMessage builds the commit message from the configured template
