@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -63,12 +64,94 @@ func getTicketNumberFromString(str string, sub string) string {
 }
 
 // buildCommitCommand builds the git commit command
-func buildCommitCommand(msg string, body string, osArgs []string) ([]string, string) {
+func buildCommitCommand(msg, body string, osArgs []string) ([]string, string) {
 	args := append([]string{"commit", "-m", msg}, osArgs...)
 	if body != "" {
 		args = append(args, "-m", body)
 	}
 	return args, fmt.Sprintf("git %v", shellescape.QuoteCommand(args))
+}
+
+// buildCommitFileContents builds the contents of the commit message file (.git/COMMIT_EDITMSG)
+// in the same format as git would have: the message, a blank line, and the body, with a single trailing newline
+func buildCommitFileContents(msg, body string) []byte {
+	contents := bytes.TrimRight([]byte(msg+"\n\n"+body), "\n")
+	return append(contents, '\n')
+}
+
+// isCommitMessageFile reports whether the file git asked us to edit is a commit message,
+// rather than e.g. interactive rebase instructions, a tag message or a patch
+func isCommitMessageFile(path string) bool {
+	return filepath.Base(path) == "COMMIT_EDITMSG"
+}
+
+// getEditor returns the editor git would fall back to if GIT_EDITOR and core.editor weren't set
+func getEditor() string {
+	if editor := os.Getenv("VISUAL"); editor != "" {
+		return editor
+	}
+	if editor := os.Getenv("EDITOR"); editor != "" {
+		return editor
+	}
+	return "vi"
+}
+
+// runFallbackEditor opens the file in the user's regular editor, running it through the shell
+// in the same way git does so that editors with arguments (e.g. "code --wait") work
+func runFallbackEditor(path string) error {
+	editor := getEditor()
+	// #nosec G204 -- runs the user's own editor, the same way git does
+	cmd := exec.Command("sh", "-c", editor+` "$@"`, editor, path) // NOSONAR
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("editor %q failed: %w", editor, err)
+	}
+	return nil
+}
+
+// getCommentChar returns the character git uses to mark comment lines in commit messages
+func getCommentChar() string {
+	out, err := getOutput([]string{"config", "--get", "core.commentChar"})
+	if err != nil {
+		return "#"
+	}
+	commentChar := strings.TrimSpace(out[0])
+	if commentChar == "" || commentChar == "auto" {
+		return "#"
+	}
+	return commentChar
+}
+
+// readCommitMessageFile returns the message and body already in the commit message file,
+// which git pre-fills when amending, rewording or squashing
+func readCommitMessageFile(path string) (string, string, error) {
+	contents, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return "", "", err
+	}
+	msg, body := parseCommitMessage(string(contents), getCommentChar())
+	return msg, body, nil
+}
+
+// parseCommitMessage splits a commit message file into the message and body,
+// ignoring comment lines and the diff below the scissors line added by git commit --verbose
+func parseCommitMessage(contents, commentChar string) (string, string) {
+	scissors := commentChar + " ------------------------ >8 ------------------------"
+	var lines []string
+	for _, line := range strings.Split(contents, "\n") {
+		if line == scissors {
+			break
+		}
+		if strings.HasPrefix(line, commentChar) {
+			continue
+		}
+		lines = append(lines, strings.TrimRight(line, " \t\r"))
+	}
+	msg, body, _ := strings.Cut(strings.TrimSpace(strings.Join(lines, "\n")), "\n")
+	return strings.TrimSpace(msg), strings.TrimSpace(body)
 }
 
 // getComitters returns a list of comitters from the git log
