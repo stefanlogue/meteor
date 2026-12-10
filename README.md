@@ -39,6 +39,32 @@ go install github.com/stefanlogue/meteor@latest
 
 Or grab a binary from [the latest release](https://github.com/stefanlogue/meteor/releases/latest).
 
+## Using meteor as your git editor
+
+Instead of calling `meteor` directly, you can have `git commit` launch meteor
+to write the commit message by passing the `--as-git-editor` (`-e`) flag:
+
+```console
+GIT_EDITOR="meteor -e" git commit
+```
+
+meteor writes the message to the file git gives it, and git finishes the
+commit as normal. Answering "No." at "Ready to commit?" leaves the message
+empty, which aborts the commit.
+
+> [!NOTE]
+> git also uses `GIT_EDITOR`/`core.editor` for other operations, such as
+> `git rebase -i`, `git tag -a` and merge messages, and meteor will treat
+> those files as commit messages too. It's safer to set it for `git commit`
+> only, e.g. with an alias:
+>
+> ```console
+> git config --global alias.mc '!GIT_EDITOR="meteor -e" git commit'
+> ```
+>
+> `git commit --amend` will also start from a blank wizard rather than the
+> existing message.
+
 ## Customisation
 
 You can customise the options available by creating a `.meteor.json` file
