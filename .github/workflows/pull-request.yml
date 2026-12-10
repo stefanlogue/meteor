@@ -22,6 +22,9 @@ jobs:
         run: go build -v ./...
   test:
     runs-on: ubuntu-latest
+    env:
+      # secrets aren't available to pull requests from forks, so the Sonar steps are skipped for those
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: setup go
@@ -33,11 +36,12 @@ jobs:
       - name: test
         run: go test -coverprofile=cov.out ./...
       - name: Run Gosec Security Scanner
+        if: env.SONAR_TOKEN != ''
         uses: securego/gosec@master
         with:
           args: -no-fail -fmt=sonarqube -out report.json ./...
       - name: SonarQube Scan
+        if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@v5.2.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
