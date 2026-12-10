@@ -12,6 +12,29 @@ func TestBuildCommitCommand(t *testing.T) {
 	}
 }
 
+func TestBuildCommitFileContents(t *testing.T) {
+	cases := []struct {
+		Desc string
+		msg  string
+		body string
+		want string
+	}{
+		{"it should write only the message when body is empty", "feat: add login", "", "feat: add login\n"},
+		{"it should separate message and body with a blank line", "feat: add login", "test body", "feat: add login\n\ntest body\n"},
+		{"it should keep a body ending in n", "feat: add login", "added migration", "feat: add login\n\nadded migration\n"},
+		{"it should keep a body ending in a slash", "feat: add login", "see docs/", "feat: add login\n\nsee docs/\n"},
+		{"it should trim trailing newlines from the body", "feat: add login", "test body\n\n", "feat: add login\n\ntest body\n"},
+		{"it should keep coauthors", "feat: add login", "test body\n\nCo-authored-by: Jane <jane@example.com>", "feat: add login\n\ntest body\n\nCo-authored-by: Jane <jane@example.com>\n"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.Desc, func(t *testing.T) {
+			got := buildCommitFileContents(tc.msg, tc.body)
+			assertEqualStrings(t, tc.want, string(got))
+		})
+	}
+}
+
 func TestCheckBoardMatchesBranch(t *testing.T) {
 	cases := []struct {
 		Desc string

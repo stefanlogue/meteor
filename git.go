@@ -71,6 +71,13 @@ func buildCommitCommand(msg string, body string, osArgs []string) ([]string, str
 	return args, fmt.Sprintf("git %v", shellescape.QuoteCommand(args))
 }
 
+// buildCommitFileContents builds the contents of the commit message file (.git/COMMIT_EDITMSG)
+// in the same format as git would have: the message, a blank line, and the body, with a single trailing newline
+func buildCommitFileContents(msg string, body string) []byte {
+	contents := bytes.TrimRight([]byte(msg+"\n\n"+body), "\n")
+	return append(contents, '\n')
+}
+
 // getComitters returns a list of comitters from the git log
 func getComitters(osArgs []string) ([]string, error) {
 	args := append([]string{"log", "--pretty=format:%an <%ae>"}, osArgs...)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"text/template"
 	"time"
 
@@ -72,6 +73,25 @@ func init() {
 }
 
 func main() {
+	args := flag.Args()
+
+	var commitFile string
+
+	// If we're operating in GIT_EDITOR="meteor --as-git-editor" mode, the first argument is the path (.git/COMMIT_EDITMSG)
+	// where we should write the git commit message, so we shift that from args before constructing the end-user command line
+	if util.IsFlagPassed(AsGitEditor) {
+		if len(args) == 0 {
+			fail("--%s expects the commit message file path as an argument", AsGitEditor)
+		}
+		// resolve the path now, as we change directory to the git root below
+		absCommitFile, err := filepath.Abs(args[0])
+		if err != nil {
+			fail(ErrorString, err)
+		}
+		commitFile = absCommitFile
+		args = args[1:]
+	}
+
 	gitPath, err := getGitPath()
 	if err != nil {
 		fail(ErrorString, err)
@@ -93,7 +113,7 @@ func main() {
 
 	var newCommit Commit
 	theme := huh.ThemeCatppuccin()
-	if config.ShowIntro && (util.IsFlagPassed("skip-intro") && !skipIntro) {
+	if config.ShowIntro && !skipIntro {
 		introForm := huh.NewForm(
 			huh.NewGroup(
 				splashScreen(),
@@ -302,26 +322,13 @@ func main() {
 		newCommit.Body = newCommit.Body + cfg.BuildCoAuthorString(newCommit.Coauthors)
 	}
 
-	args := flag.Args()
-
-	var commitFile string
-
-	// If we're operating in GIT_EDITOR="meteor --as-git-editor" mode, the first argument is the path (.git/COMMIT_EDITMSG)
-	// where we should write the git commit message, so we shift that from args before constructing the end-user command line
-	if util.IsFlagPassed(AsGitEditor) {
-		commitFile = args[0]
-		args = args[1:]
-	}
-
 	rawCommitCommand, printableCommitCommand := buildCommitCommand(newCommit.Message, newCommit.Body, args)
 
 	if util.IsFlagPassed(AsGitEditor) {
 		// We intent to do the commit
 		if doesWantToCommit {
-			// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have,
-			// the message, a blank line, and a body - if body is empty, trailing newlines will be removed
-
-			if err := os.WriteFile(commitFile, bytes.TrimRight([]byte(newCommit.Message+"\n\n"+newCommit.Body), "/n"), os.FileMode(os.O_WRONLY)); err != nil {
+			// Write the commit message file (.git/COMMIT_EDITMSG) in same format as git would have
+			if err := os.WriteFile(commitFile, buildCommitFileContents(newCommit.Message, newCommit.Body), 0o644); err != nil {
 				// In case of failure, give the regular error-ish output to the end-user so no inputs are lost
 				writeToClipboard(printableCommitCommand)
 
