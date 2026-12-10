@@ -48,22 +48,23 @@ to write the commit message by passing the `--as-git-editor` (`-e`) flag:
 GIT_EDITOR="meteor -e" git commit
 ```
 
+or set it as your editor for every commit:
+
+```console
+git config --global core.editor "meteor -e"
+```
+
 meteor writes the message to the file git gives it, and git finishes the
 commit as normal. Answering "No." at "Ready to commit?" leaves the message
 empty, which aborts the commit.
 
-> [!NOTE]
-> git also uses `GIT_EDITOR`/`core.editor` for other operations, such as
-> `git rebase -i`, `git tag -a` and merge messages, and meteor will treat
-> those files as commit messages too. It's safer to set it for `git commit`
-> only, e.g. with an alias:
->
-> ```console
-> git config --global alias.mc '!GIT_EDITOR="meteor -e" git commit'
-> ```
->
-> `git commit --amend` will also start from a blank wizard rather than the
-> existing message.
+When git already has a message for the commit, such as with `git commit
+--amend`, or rewording or squashing during `git rebase -i`, meteor skips
+straight to editing that message.
+
+git also uses its editor for things that aren't commit messages, like the
+`git rebase -i` todo list and `git tag -a` messages. meteor hands those over to
+your regular editor (`$VISUAL`, then `$EDITOR`, then `vi`).
 
 ## Customisation
 
