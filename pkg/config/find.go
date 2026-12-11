@@ -19,7 +19,7 @@ const (
 // 3. IF parent doesn't contain the .meteor.json file, the search will continue until the home directory is reached.
 // 4. If no .meteor.json file is found, look in ~/.config/meteor/config.json
 // 5. If no .meteor.json file is found, return an error
-func FindConfigFile(fs afero.Fs, getWD func() (string, error), getHome func() (string, error)) (string, error) {
+func FindConfigFile(fs afero.Fs, getWD, getHome func() (string, error)) (string, error) {
 	if _, err := fs.Stat(configFile); err == nil {
 		return filepath.Join("./", configFile), nil
 	}
