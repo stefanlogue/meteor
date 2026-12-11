@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ func findGitDir(gitPath string) (string, error) {
 	cmd := exec.Command(gitPath, "rev-parse", "--show-toplevel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf(string(out))
+		return "", errors.New(string(out))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
