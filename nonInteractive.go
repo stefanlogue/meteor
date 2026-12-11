@@ -10,30 +10,33 @@ import (
 
 	"github.com/mattn/go-isatty"
 	"github.com/stefanlogue/meteor/internal/util"
+	cfg "github.com/stefanlogue/meteor/pkg/config"
 )
 
 const (
-	TypeFlag     = "type"
-	ScopeFlag    = "scope"
-	MessageFlag  = "message"
-	BodyFlag     = "body"
-	BreakingFlag = "breaking"
-	TicketFlag   = "ticket"
-	CoauthorFlag = "coauthor"
-	DryRunFlag   = "dry-run"
-	noTicket     = "NONE"
+	TypeFlag                = "type"
+	ScopeFlag               = "scope"
+	MessageFlag             = "message"
+	BodyFlag                = "body"
+	BreakingFlag            = "breaking"
+	BreakingDescriptionFlag = "breaking-description"
+	TicketFlag              = "ticket"
+	CoauthorFlag            = "coauthor"
+	DryRunFlag              = "dry-run"
+	noTicket                = "NONE"
 )
 
 // commitFlags holds the parts of the commit passed on the command line, for use without the wizard
 type commitFlags struct {
-	Type       string
-	Scope      string
-	Message    string
-	Body       string
-	Ticket     string
-	Coauthors  []string
-	IsBreaking bool
-	DryRun     bool
+	Type                string
+	Scope               string
+	Message             string
+	Body                string
+	BreakingDescription string
+	Ticket              string
+	Coauthors           []string
+	IsBreaking          bool
+	DryRun              bool
 }
 
 var (
@@ -43,7 +46,7 @@ var (
 
 // hasCommitFlags reports whether any of the flags for building a commit without the wizard were passed
 func hasCommitFlags() bool {
-	for _, name := range []string{TypeFlag, ScopeFlag, MessageFlag, BodyFlag, BreakingFlag, TicketFlag, CoauthorFlag, DryRunFlag} {
+	for _, name := range []string{TypeFlag, ScopeFlag, MessageFlag, BodyFlag, BreakingFlag, BreakingDescriptionFlag, TicketFlag, CoauthorFlag, DryRunFlag} {
 		if util.IsFlagPassed(name) {
 			return true
 		}
@@ -108,13 +111,16 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 		return Commit{}, err
 	}
 
+	// describing a breaking change makes the commit a breaking change, without --breaking needing to be passed too
+	breakingDescription := strings.TrimSpace(f.BreakingDescription)
 	newCommit := Commit{
-		Board:            board,
-		TicketNumber:     ticket,
-		Type:             f.Type,
-		Scope:            f.Scope,
-		Message:          f.Message,
-		IsBreakingChange: f.IsBreaking,
+		Board:                     board,
+		TicketNumber:              ticket,
+		Type:                      f.Type,
+		Scope:                     f.Scope,
+		Message:                   f.Message,
+		IsBreakingChange:          f.IsBreaking || breakingDescription != "",
+		BreakingChangeDescription: breakingDescription,
 	}
 	newCommit.Message, err = renderMessage(config, newCommit)
 	if err != nil {
@@ -132,14 +138,11 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 		body = wordWrap(body, config.CommitBodyLineLength)
 	}
 
-	trailers, err := buildCoauthorTrailers(f.Coauthors)
-	if err != nil {
+	if err := validateCoauthors(f.Coauthors); err != nil {
 		return Commit{}, err
 	}
-	if trailers != "" {
-		body = strings.TrimSpace(body + "\n\n" + trailers)
-	}
-	newCommit.Body = body
+	newCommit.Coauthors = f.Coauthors
+	newCommit.Body = cfg.AppendTrailers(body, buildTrailers(config, newCommit))
 
 	return newCommit, nil
 }
@@ -217,14 +220,12 @@ func configuredBoards(config LoadConfigReturn) []string {
 	return boards
 }
 
-// buildCoauthorTrailers returns a Co-authored-by trailer for each coauthor, which must be in the form "Name <email>"
-func buildCoauthorTrailers(coauthors []string) (string, error) {
-	var trailers []string
+// validateCoauthors checks each coauthor is in the form "Name <email>"
+func validateCoauthors(coauthors []string) error {
 	for _, coauthor := range coauthors {
 		if !coauthorRegex.MatchString(coauthor) {
-			return "", fmt.Errorf(`coauthor %q must be in the form "Name <email>"`, coauthor)
+			return fmt.Errorf(`coauthor %q must be in the form "Name <email>"`, coauthor)
 		}
-		trailers = append(trailers, "Co-authored-by: "+coauthor)
 	}
-	return strings.Join(trailers, "\n"), nil
+	return nil
 }

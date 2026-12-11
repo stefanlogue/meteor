@@ -68,6 +68,23 @@ func TestBuildRules(t *testing.T) {
 		assertEqualStrings(t, "COMP-7", got.BranchTicket)
 	})
 
+	t.Run("it should show the ticket trailer only when boards are configured", func(t *testing.T) {
+		c := testConfig()
+		c.TicketTrailer = "Issue"
+
+		got, err := buildRules(c, noBranchTicket, noCommitters)
+		if err != nil {
+			t.Fatalf("expected no error, got %s", err)
+		}
+		assertEqualStrings(t, "", got.TicketTrailer)
+
+		got, err = buildRules(withBoards(c, "COMP"), noBranchTicket, noCommitters)
+		if err != nil {
+			t.Fatalf("expected no error, got %s", err)
+		}
+		assertEqualStrings(t, "Issue", got.TicketTrailer)
+	})
+
 	t.Run("it should list coauthors and committers without duplicates", func(t *testing.T) {
 		c := testConfig()
 		c.Coauthors = []huh.Option[string]{huh.NewOption("Jane <jane@example.com>", "Jane <jane@example.com>")}
@@ -151,6 +168,7 @@ func TestWriteRulesText(t *testing.T) {
 	c.PrefixList = config.Prefixes{{T: "feat", D: "a new feature"}}
 	c.ScopeStrings = []string{"api"}
 	c.CommitBodyLineLength = 72
+	c.TicketTrailer = "Issue"
 
 	r, err := buildRules(c, func(string) string { return "COMP-7" }, noCommitters)
 	if err != nil {
@@ -168,6 +186,7 @@ func TestWriteRulesText(t *testing.T) {
 		"Scopes: api\n",
 		"Boards: COMP\n",
 		"Ticket from the branch name: COMP-7\n",
+		"Ticket trailer: Issue: TICKET\n",
 		"Title limit: 48 characters\n",
 		"Body is wrapped at: 72 characters\n",
 	} {

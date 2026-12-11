@@ -19,7 +19,7 @@ var helpFlagGroups = []struct {
 	title string
 	names []string
 }{
-	{"Commit without the wizard (for scripts and AI agents)", []string{TypeFlag, MessageFlag, ScopeFlag, BodyFlag, BreakingFlag, TicketFlag, CoauthorFlag, DryRunFlag}},
+	{"Commit without the wizard (for scripts and AI agents)", []string{TypeFlag, MessageFlag, ScopeFlag, BodyFlag, BreakingFlag, BreakingDescriptionFlag, TicketFlag, CoauthorFlag, DryRunFlag}},
 	{"Wizard", []string{"skip-intro", "skip-breaking-change"}},
 	{"Other", []string{AsGitEditor, JSONFlag, "debug", HelpFlag, "version"}},
 }

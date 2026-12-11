@@ -67,7 +67,18 @@ func TestLintMessageAcceptsNonInteractiveCommits(t *testing.T) {
 		{Type: "feat", Message: "add login", Ticket: "COMP-12", Coauthors: []string{"Jane <jane@example.com>"}},
 	}
 
-	for _, f := range flagSets {
+	ticketTrailer := withBoards(testConfig(), "COMP")
+	ticketTrailer.TicketTrailer = "Issue"
+	ticketTrailer.MessageWithTicketTemplate = mustConvertTemplate(t, "@type(@scope): @message")
+	ticketTrailer.CommitBodyCharLimit = 5
+	configs := []LoadConfigReturn{c, c, c, ticketTrailer, ticketTrailer}
+	flagSets = append(flagSets,
+		commitFlags{Type: "feat", Message: "add login", Body: "short", Ticket: "COMP-12", Coauthors: []string{"Jane <jane@example.com>"}},
+		commitFlags{Type: "feat", Message: "drop v1", Body: "short", BreakingDescription: "the v1 endpoints have been removed"},
+	)
+
+	for i, f := range flagSets {
+		c := configs[i]
 		newCommit, err := buildCommitFromFlags(c, f, noBranchTicket)
 		if err != nil {
 			t.Fatalf("expected no error, got %s", err)

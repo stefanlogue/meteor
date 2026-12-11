@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/log"
@@ -37,6 +38,7 @@ type LoadConfigReturn struct {
 	ReadContributorsFromGit   bool
 	AllowCustomPrefixes       bool
 	AllowCustomScopes         bool
+	TicketTrailer             string
 }
 
 // loadConfig loads the config file from the current directory or any parent
@@ -132,6 +134,11 @@ func loadConfig(fs afero.Fs) (LoadConfigReturn, error) {
 	}
 	c.MessageWithTicketTemplate = &messageWithTicketTemplate
 
+	ticketTrailer := ""
+	if c.TicketTrailer != nil {
+		ticketTrailer = strings.TrimSpace(*c.TicketTrailer)
+	}
+
 	return LoadConfigReturn{
 		MessageTemplate:           messageTemplate,
 		MessageWithTicketTemplate: messageWithTicketTemplate,
@@ -149,5 +156,6 @@ func loadConfig(fs afero.Fs) (LoadConfigReturn, error) {
 		ReadContributorsFromGit:   *c.ReadContributorsFromGit,
 		AllowCustomPrefixes:       *c.AllowCustomPrefixes,
 		AllowCustomScopes:         *c.AllowCustomScopes,
+		TicketTrailer:             ticketTrailer,
 	}, nil
 }

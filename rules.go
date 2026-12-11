@@ -27,6 +27,7 @@ type rules struct {
 	AllowCustomScopes       bool            `json:"allowCustomScopes"`
 	Boards                  []string        `json:"boards"`
 	BranchTicket            string          `json:"branchTicket,omitempty"`
+	TicketTrailer           string          `json:"ticketTrailer,omitempty"`
 	CommitTitleCharLimit    int             `json:"commitTitleCharLimit"`
 	CommitBodyCharLimit     int             `json:"commitBodyCharLimit"`
 	CommitBodyLineLength    int             `json:"commitBodyLineLength"`
@@ -72,6 +73,7 @@ func buildRules(config LoadConfigReturn, branchTicket func(board string) string,
 	if boards := configuredBoards(config); len(boards) > 0 {
 		r.Boards = boards
 		r.MessageWithTicketFormat = describeTemplate(config.MessageWithTicketTemplate)
+		r.TicketTrailer = config.TicketTrailer
 		_, r.BranchTicket, _ = resolveTicket(config, "", branchTicket)
 	}
 
@@ -132,6 +134,9 @@ func writeRulesText(w io.Writer, r rules) error {
 	}
 	if r.BranchTicket != "" {
 		fmt.Fprintf(&s, "Ticket from the branch name: %s\n", r.BranchTicket)
+	}
+	if r.TicketTrailer != "" {
+		fmt.Fprintf(&s, "Ticket trailer: %s: TICKET\n", r.TicketTrailer)
 	}
 
 	fmt.Fprintf(&s, "\nTitle limit: %d characters\n", r.CommitTitleCharLimit)
