@@ -1,7 +1,9 @@
 name: PR Title
 
+# Only reads the PR title, so the read-only token pull_request gives forks is enough.
+# pull_request_target would expose secrets to an action handling untrusted input.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
