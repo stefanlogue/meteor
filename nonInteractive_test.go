@@ -25,10 +25,6 @@ func withBoards(c LoadConfigReturn, boards ...string) LoadConfigReturn {
 	return c
 }
 
-func noBranchTicket(string) string {
-	return ""
-}
-
 func TestBuildCommitFromFlags(t *testing.T) {
 	scoped := testConfig()
 	scoped.ScopeStrings = []string{"api", "ui"}

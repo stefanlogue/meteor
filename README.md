@@ -111,6 +111,37 @@ exits with an error instead of starting the wizard. When used as your git
 editor without a terminal, it keeps any message git already has (for example
 when amending, or during `git rebase -i`), and otherwise aborts the commit.
 
+## Checking commit messages
+
+`meteor lint <file>` checks a commit message against your config, so you can
+enforce your conventions on commits that weren't made with meteor, including
+ones made by AI agents running `git commit -m`. Pass `-` to read the message
+from stdin.
+
+It checks that the title matches one of your message templates, that the type,
+scope and ticket are ones you've configured, and that the title and body fit
+within your character limits. Trailers like `Co-authored-by` don't count
+towards the body limit. Messages that git writes itself, such as merges,
+reverts and `fixup!` commits, are skipped.
+
+To check every commit, call it from a `commit-msg` hook, e.g. in
+`.git/hooks/commit-msg` (make sure the file is executable):
+
+```sh
+#!/bin/sh
+exec meteor lint "$1"
+```
+
+If the message doesn't follow your conventions, the commit is aborted with an
+error listing everything that needs fixing:
+
+```console
+$ git commit -m "feature(db): add login"
+The commit message doesn't follow this repo's commit conventions:
+  - type "feature" is not allowed; valid types: feat, fix, build, chore, ci, docs, perf, refactor, revert, style, test
+  - scope "db" is not allowed; valid scopes: api, ui
+```
+
 ## Customisation
 
 You can customise the options available by creating a `.meteor.json` file

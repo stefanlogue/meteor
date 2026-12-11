@@ -84,6 +84,17 @@ func main() {
 	args := flag.Args()
 
 	var commitFile string
+	var lintFile string
+
+	// "meteor lint <file>" checks a commit message against the config, e.g. from a commit-msg hook.
+	// resolve the path now, as we change directory to the git root below
+	if isLintCommand(args) {
+		path, err := lintFilePath(args)
+		if err != nil {
+			fail(ErrorString, err)
+		}
+		lintFile = path
+	}
 
 	// If we're operating in GIT_EDITOR="meteor --as-git-editor" mode, the first argument is the path (.git/COMMIT_EDITMSG)
 	// where we should write the git commit message, so we shift that from args before constructing the end-user command line
@@ -126,6 +137,11 @@ func main() {
 	config, err := loadConfig(AFS)
 	if err != nil {
 		fail(ErrorString, err)
+	}
+
+	if lintFile != "" {
+		runLint(config, lintFile)
+		return
 	}
 
 	var newCommit Commit

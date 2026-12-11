@@ -96,11 +96,11 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 	if f.Message == "" {
 		return Commit{}, fmt.Errorf("--%s is required", MessageFlag)
 	}
-	if !config.AllowCustomPrefixes && !slices.Contains(config.Prefixes, f.Type) {
-		return Commit{}, fmt.Errorf("type %q is not allowed; valid types: %s", f.Type, strings.Join(config.Prefixes, ", "))
+	if err := validateType(config, f.Type); err != nil {
+		return Commit{}, err
 	}
-	if f.Scope != "" && len(config.ScopeStrings) > 0 && !config.AllowCustomScopes && !slices.Contains(config.ScopeStrings, f.Scope) {
-		return Commit{}, fmt.Errorf("scope %q is not allowed; valid scopes: %s", f.Scope, strings.Join(config.ScopeStrings, ", "))
+	if err := validateScope(config, f.Scope); err != nil {
+		return Commit{}, err
 	}
 
 	board, ticket, err := resolveTicket(config, f.Ticket, branchTicket)
@@ -120,13 +120,13 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 	if err != nil {
 		return Commit{}, err
 	}
-	if length := utf8.RuneCountInString(newCommit.Message); length > config.CommitTitleCharLimit {
-		return Commit{}, fmt.Errorf("commit title %q is %d characters, over the limit of %d", newCommit.Message, length, config.CommitTitleCharLimit)
+	if err := validateTitleLength(config, newCommit.Message); err != nil {
+		return Commit{}, err
 	}
 
 	body := strings.TrimSpace(f.Body)
-	if length := utf8.RuneCountInString(body); config.CommitBodyCharLimit > 0 && length > config.CommitBodyCharLimit {
-		return Commit{}, fmt.Errorf("commit body is %d characters, over the limit of %d", length, config.CommitBodyCharLimit)
+	if err := validateBodyLength(config, body); err != nil {
+		return Commit{}, err
 	}
 	if config.CommitBodyLineLength >= minimumCommitBodyLineLength {
 		body = wordWrap(body, config.CommitBodyLineLength)
@@ -142,6 +142,38 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 	newCommit.Body = body
 
 	return newCommit, nil
+}
+
+// validateType checks the type is one of the configured prefixes, unless custom prefixes are allowed
+func validateType(config LoadConfigReturn, commitType string) error {
+	if !config.AllowCustomPrefixes && !slices.Contains(config.Prefixes, commitType) {
+		return fmt.Errorf("type %q is not allowed; valid types: %s", commitType, strings.Join(config.Prefixes, ", "))
+	}
+	return nil
+}
+
+// validateScope checks the scope is one of the configured scopes, unless there aren't any or custom scopes are allowed
+func validateScope(config LoadConfigReturn, scope string) error {
+	if scope != "" && len(config.ScopeStrings) > 0 && !config.AllowCustomScopes && !slices.Contains(config.ScopeStrings, scope) {
+		return fmt.Errorf("scope %q is not allowed; valid scopes: %s", scope, strings.Join(config.ScopeStrings, ", "))
+	}
+	return nil
+}
+
+// validateTitleLength checks the whole first line of the commit fits within the title character limit
+func validateTitleLength(config LoadConfigReturn, title string) error {
+	if length := utf8.RuneCountInString(title); length > config.CommitTitleCharLimit {
+		return fmt.Errorf("commit title %q is %d characters, over the limit of %d", title, length, config.CommitTitleCharLimit)
+	}
+	return nil
+}
+
+// validateBodyLength checks the body fits within the body character limit, if there is one
+func validateBodyLength(config LoadConfigReturn, body string) error {
+	if length := utf8.RuneCountInString(body); config.CommitBodyCharLimit > 0 && length > config.CommitBodyCharLimit {
+		return fmt.Errorf("commit body is %d characters, over the limit of %d", length, config.CommitBodyCharLimit)
+	}
+	return nil
 }
 
 // resolveTicket returns the board and ticket number for the commit: the ticket passed on the command line,
