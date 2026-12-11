@@ -4,8 +4,9 @@
   <h5>Meteor is a simple, highly customisable CLI tool that helps you to write <a href="https://www.conventionalcommits.org/">conventional commits</a> with git.</h5>
 </div>
 
-You can call `meteor` where you'd normally type `git commit`. All flags
-supported in `git commit` will still work.
+You can call `meteor` where you'd normally type `git commit`. Any `git commit`
+flags can still be passed after `--`, e.g. `meteor -- --amend`. Run
+`meteor --help` to see everything meteor can do.
 
 ![Demo](demos/demo-without-boards.gif)
 
@@ -103,7 +104,7 @@ Unlike the wizard, it doesn't look through previous commits for one.
 To pass flags to `git commit`, put them after `--`:
 
 ```console
-meteor --type fix --message "handle empty input" -- --no-verify
+meteor --type fix --message "handle empty input" -- --signoff
 ```
 
 If meteor isn't running in a terminal and none of these flags are passed, it
@@ -176,6 +177,38 @@ The commit message doesn't follow this repo's commit conventions:
   - type "feature" is not allowed; valid types: feat, fix, build, chore, ci, docs, perf, refactor, revert, style, test
   - scope "db" is not allowed; valid scopes: api, ui
 ```
+
+## Using meteor with AI agents
+
+AI coding agents can't use the wizard, but they can use everything above.
+To get an agent committing in line with your conventions:
+
+1. Tell it to use meteor by adding something like this to your `AGENTS.md`,
+   `CLAUDE.md` or other agent instructions:
+
+   ```markdown
+   ## Committing
+
+   Commit with `meteor` rather than `git commit -m`:
+
+   1. Run `meteor rules --json` to see the allowed types, scopes, boards and
+      limits for this repo.
+   2. Check the message with `--dry-run`, e.g.
+      `meteor --type feat --scope api --message "add login" --dry-run`,
+      adding `--body`, `--breaking`, `--ticket` and `--coauthor` as needed.
+   3. Run the same command without `--dry-run` to commit. Put any
+      `git commit` flags after `--`.
+   4. If meteor exits with an error, fix the values it lists and try again.
+
+   Run `meteor --help` for all the options.
+   ```
+
+2. Set up the [`commit-msg` hook](#checking-commit-messages), so that commits
+   the agent makes with `git commit` anyway still have to follow your
+   conventions.
+
+Agents that look at `meteor --help` before using it will find the same steps
+there.
 
 ## Customisation
 

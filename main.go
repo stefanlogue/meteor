@@ -47,21 +47,29 @@ const (
 )
 
 func init() {
-	flag.BoolP("version", "v", false, "show version")
-	flag.BoolP(AsGitEditor, "e", false, "used as GIT_EDITOR")
-	flag.BoolVarP(&skipIntro, "skip-intro", "s", false, "skip intro splash")
-	flag.BoolVarP(&debugMode, "debug", "D", false, "enable debug mode")
-	flag.BoolVarP(&skipBreakingChange, "skip-breaking-change", "b", false, "skip breaking change prompt")
-	flag.StringVar(&flags.Type, TypeFlag, "", "commit type, e.g. feat (skips the wizard)")
-	flag.StringVar(&flags.Scope, ScopeFlag, "", "commit scope (skips the wizard)")
-	flag.StringVar(&flags.Message, MessageFlag, "", "commit message, the @message part of the template (skips the wizard)")
-	flag.StringVar(&flags.Body, BodyFlag, "", "commit body (skips the wizard)")
-	flag.BoolVar(&flags.IsBreaking, BreakingFlag, false, "mark the commit as a breaking change (skips the wizard)")
-	flag.StringVar(&flags.Ticket, TicketFlag, "", "ticket number, e.g. COMP-123, or NONE; defaults to the one in the branch name (skips the wizard)")
-	flag.StringArrayVar(&flags.Coauthors, CoauthorFlag, nil, `coauthor as "Name <email>", can be repeated (skips the wizard)`)
-	flag.BoolVar(&flags.DryRun, DryRunFlag, false, "print the commit message instead of committing (skips the wizard)")
+	flag.BoolP("version", "v", false, "show the version")
+	flag.BoolP(HelpFlag, "h", false, "show this help")
+	flag.BoolP(AsGitEditor, "e", false, `write the message as git's editor, e.g. GIT_EDITOR="meteor -e" git commit`)
+	flag.BoolVarP(&skipIntro, "skip-intro", "s", false, "skip the intro splash")
+	flag.BoolVarP(&debugMode, "debug", "D", false, "enable debug logging")
+	flag.BoolVarP(&skipBreakingChange, "skip-breaking-change", "b", false, "skip the breaking change question")
+	flag.StringVar(&flags.Type, TypeFlag, "", "the type of change, e.g. feat (required)")
+	flag.StringVar(&flags.Message, MessageFlag, "", "what the change does, the @message part of the template (required)")
+	flag.StringVar(&flags.Scope, ScopeFlag, "", "the scope of the change, e.g. api")
+	flag.StringVar(&flags.Body, BodyFlag, "", "the commit body")
+	flag.BoolVar(&flags.IsBreaking, BreakingFlag, false, "mark the commit as a breaking change")
+	flag.StringVar(&flags.Ticket, TicketFlag, "", "the ticket number, e.g. COMP-123, or NONE for no ticket")
+	flag.StringArrayVar(&flags.Coauthors, CoauthorFlag, nil, `a coauthor as "Name <email>", can be repeated`)
+	flag.BoolVar(&flags.DryRun, DryRunFlag, false, "print the commit message instead of committing")
 	flag.BoolVar(&jsonOutput, JSONFlag, false, `print the output of "meteor rules" as JSON`)
-	flag.Parse()
+	flag.CommandLine.Init("meteor", flag.ContinueOnError)
+	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
+		fail("Error: %s\nRun \"meteor --help\" for usage", err)
+	}
+	if util.IsFlagPassed(HelpFlag) || isSubcommand(flag.Args(), HelpCommand) {
+		printHelp(os.Stdout)
+		os.Exit(0)
+	}
 	if util.IsFlagPassed("version") {
 		fmt.Printf("meteor version %s\n", version)
 		os.Exit(0)
