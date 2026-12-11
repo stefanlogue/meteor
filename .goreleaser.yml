@@ -49,14 +49,10 @@ changelog:
   sort: asc
   use: github
   filters:
-    exclude:
-      - "^test:"
-      - "^chore"
-      - "merge conflict"
-      - Merge pull request
-      - Merge remote-tracking branch
-      - Merge branch
-      - go mod tidy
+    # Only list PR merge commits, whose subjects are the PR title plus "(#123)".
+    # PR titles are checked by the pr-title workflow so they group correctly below.
+    include:
+      - '\(#\d+\)$'
   groups:
     - title: Dependency updates
       regexp: '^.*?(feat|fix|chore)\(deps\)!?:.+$'
