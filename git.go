@@ -37,25 +37,30 @@ func checkBoardMatchesBranch(board, msg string) bool {
 	return match
 }
 
-// getGitTicketNumber returns the most recent ticket number from the current git branch
+// getGitTicketNumber returns the ticket number from the current git branch,
+// or failing that from the most recent commit mentioning the board
 func getGitTicketNumber(board string) string {
-	cmd := exec.Command("git", "branch", "--show-current") // NOSONAR
+	if ticket := getBranchTicketNumber(board); ticket != "" {
+		return ticket
+	}
+	// #nosec G204 -- board is passed to git as a single argument, not through a shell
+	cmd := exec.Command("git", "log", "-1", "--grep", board, "--oneline", "--format=%s") // NOSONAR
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
-	match := checkBoardMatchesBranch(board, string(out))
-	if !match {
-		// #nosec G204 -- board is passed to git as a single argument, not through a shell
-		cmd = exec.Command("git", "log", "-1", "--grep", board, "--oneline", "--format=%s") // NOSONAR
-		out, err = cmd.Output()
-		if err != nil {
-			return ""
-		}
-	}
+	return strings.TrimSpace(getTicketNumberFromString(string(out), board))
+}
 
-	ticket := getTicketNumberFromString(string(out), board)
-	return strings.TrimSpace(ticket)
+// getBranchTicketNumber returns the ticket number for the board from the current git branch name,
+// or an empty string if the branch name doesn't have one
+func getBranchTicketNumber(board string) string {
+	cmd := exec.Command("git", "branch", "--show-current") // NOSONAR
+	out, err := cmd.Output()
+	if err != nil || !checkBoardMatchesBranch(board, string(out)) {
+		return ""
+	}
+	return strings.TrimSpace(getTicketNumberFromString(string(out), board))
 }
 
 func getTicketNumberFromString(str, sub string) string {

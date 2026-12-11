@@ -66,6 +66,51 @@ git also uses its editor for things that aren't commit messages, like the
 `git rebase -i` todo list and `git tag -a` messages. meteor hands those over to
 your regular editor (`$VISUAL`, then `$EDITOR`, then `vi`).
 
+## Non-interactive use (scripts and AI agents)
+
+Pass the parts of the commit as flags to skip the wizard entirely, for use in
+scripts or by AI coding agents that can't drive an interactive prompt:
+
+```console
+meteor --type feat --scope api --message "add login" \
+       --body "Adds the login endpoint" \
+       --coauthor "Jane Doe <jane@example.com>"
+```
+
+| Flag | Description |
+| --- | --- |
+| `--type` | The commit type, e.g. `feat` (required) |
+| `--message` | The commit message, the `@message` part of the template (required) |
+| `--scope` | The scope of the changes |
+| `--body` | The commit body |
+| `--breaking` | Mark the commit as a breaking change |
+| `--ticket` | The ticket number, e.g. `COMP-123`, or `NONE` for no ticket |
+| `--coauthor` | A coauthor as `"Name <email>"`, can be repeated |
+| `--dry-run` | Print the commit message instead of committing |
+
+The flags are checked against your config: the type and scope must be ones
+you've configured (unless `allowCustomPrefixes` or `allowCustomScopes` are
+set), the ticket must belong to one of your boards, and the title and body
+must fit within your character limits. If something isn't valid, meteor exits
+with an error listing the valid options. The message is built from your
+message templates and the body is wrapped to `commitBodyLineLength`, just like
+in the wizard.
+
+When you have boards configured and don't pass `--ticket`, meteor uses the
+ticket in the current branch name (e.g. `COMP-123-add-login`), if there is one.
+Unlike the wizard, it doesn't look through previous commits for one.
+
+To pass flags to `git commit`, put them after `--`:
+
+```console
+meteor --type fix --message "handle empty input" -- --no-verify
+```
+
+If meteor isn't running in a terminal and none of these flags are passed, it
+exits with an error instead of starting the wizard. When used as your git
+editor without a terminal, it keeps any message git already has (for example
+when amending, or during `git rebase -i`), and otherwise aborts the commit.
+
 ## Customisation
 
 You can customise the options available by creating a `.meteor.json` file

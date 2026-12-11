@@ -52,6 +52,14 @@ func init() {
 	flag.BoolVarP(&skipIntro, "skip-intro", "s", false, "skip intro splash")
 	flag.BoolVarP(&debugMode, "debug", "D", false, "enable debug mode")
 	flag.BoolVarP(&skipBreakingChange, "skip-breaking-change", "b", false, "skip breaking change prompt")
+	flag.StringVar(&flags.Type, TypeFlag, "", "commit type, e.g. feat (skips the wizard)")
+	flag.StringVar(&flags.Scope, ScopeFlag, "", "commit scope (skips the wizard)")
+	flag.StringVar(&flags.Message, MessageFlag, "", "commit message, the @message part of the template (skips the wizard)")
+	flag.StringVar(&flags.Body, BodyFlag, "", "commit body (skips the wizard)")
+	flag.BoolVar(&flags.IsBreaking, BreakingFlag, false, "mark the commit as a breaking change (skips the wizard)")
+	flag.StringVar(&flags.Ticket, TicketFlag, "", "ticket number, e.g. COMP-123, or NONE; defaults to the one in the branch name (skips the wizard)")
+	flag.StringArrayVar(&flags.Coauthors, CoauthorFlag, nil, `coauthor as "Name <email>", can be repeated (skips the wizard)`)
+	flag.BoolVar(&flags.DryRun, DryRunFlag, false, "print the commit message instead of committing (skips the wizard)")
 	flag.Parse()
 	if util.IsFlagPassed("version") {
 		fmt.Printf("meteor version %s\n", version)
@@ -131,6 +139,21 @@ func main() {
 			fail(ErrorString, err)
 		}
 	}
+
+	if hasCommitFlags() {
+		runNonInteractive(config, args, commitFile)
+		return
+	}
+
+	if !isTerminal() {
+		// git already has a message for the commit (amending, rewording or squashing),
+		// so leave the file as it is for git to use
+		if commitFile != "" && newCommit.Message != "" {
+			return
+		}
+		fail("meteor needs a terminal to run the wizard; pass --%s and --%s to commit without it (see meteor --help)", TypeFlag, MessageFlag)
+	}
+
 	isNewMessage := newCommit.Message == ""
 	if isNewMessage {
 		newCommit = runCommitWizard(config, theme)
@@ -432,6 +455,15 @@ func runMainForm(config LoadConfigReturn, theme *huh.Theme, newCommit *Commit) {
 
 // buildMessage builds the commit message from the configured template
 func buildMessage(config LoadConfigReturn, newCommit Commit) string {
+	message, err := renderMessage(config, newCommit)
+	if err != nil {
+		fail(ErrorString, err)
+	}
+	return message
+}
+
+// renderMessage renders the configured template for the commit, using the ticket template if the commit has a board
+func renderMessage(config LoadConfigReturn, newCommit Commit) (string, error) {
 	var tmpl *template.Template
 	if hasBoard(newCommit.Board) {
 		tmpl = template.Must(template.New("message").Parse(config.MessageWithTicketTemplate))
@@ -440,9 +472,9 @@ func buildMessage(config LoadConfigReturn, newCommit Commit) string {
 	}
 	buf := new(bytes.Buffer)
 	if err := tmpl.Execute(buf, newCommit); err != nil {
-		fail(ErrorString, err)
+		return "", err
 	}
-	return buf.String()
+	return buf.String(), nil
 }
 
 // writeToClipboard writes a string to the clipboard
