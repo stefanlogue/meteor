@@ -49,12 +49,29 @@ const (
 )
 
 func init() {
-	flag.BoolP("version", "v", false, "show version")
-	flag.BoolP(AsGitEditor, "e", false, "used as GIT_EDITOR")
-	flag.BoolVarP(&skipIntro, "skip-intro", "s", false, "skip intro splash")
-	flag.BoolVarP(&debugMode, "debug", "D", false, "enable debug mode")
-	flag.BoolVarP(&skipBreakingChange, "skip-breaking-change", "b", false, "skip breaking change prompt")
-	flag.Parse()
+	flag.BoolP("version", "v", false, "show the version")
+	flag.BoolP(HelpFlag, "h", false, "show this help")
+	flag.BoolP(AsGitEditor, "e", false, `write the message as git's editor, e.g. GIT_EDITOR="meteor -e" git commit`)
+	flag.BoolVarP(&skipIntro, "skip-intro", "s", false, "skip the intro splash")
+	flag.BoolVarP(&debugMode, "debug", "D", false, "enable debug logging")
+	flag.BoolVarP(&skipBreakingChange, "skip-breaking-change", "b", false, "skip the breaking change question")
+	flag.StringVar(&flags.Type, TypeFlag, "", "the type of change, e.g. feat (required)")
+	flag.StringVar(&flags.Message, MessageFlag, "", "what the change does, the @message part of the template (required)")
+	flag.StringVar(&flags.Scope, ScopeFlag, "", "the scope of the change, e.g. api")
+	flag.StringVar(&flags.Body, BodyFlag, "", "the commit body")
+	flag.BoolVar(&flags.IsBreaking, BreakingFlag, false, "mark the commit as a breaking change")
+	flag.StringVar(&flags.Ticket, TicketFlag, "", "the ticket number, e.g. COMP-123, or NONE for no ticket")
+	flag.StringArrayVar(&flags.Coauthors, CoauthorFlag, nil, `a coauthor as "Name <email>", can be repeated`)
+	flag.BoolVar(&flags.DryRun, DryRunFlag, false, "print the commit message instead of committing")
+	flag.BoolVar(&jsonOutput, JSONFlag, false, `print the output of "meteor rules" as JSON`)
+	flag.CommandLine.Init("meteor", flag.ContinueOnError)
+	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
+		fail("Error: %s\nRun \"meteor --help\" for usage", err)
+	}
+	if util.IsFlagPassed(HelpFlag) || isSubcommand(flag.Args(), HelpCommand) {
+		printHelp(os.Stdout)
+		os.Exit(0)
+	}
 	if util.IsFlagPassed("version") {
 		fmt.Printf("meteor version %s\n", version)
 		os.Exit(0)
@@ -78,6 +95,17 @@ func main() {
 	args := flag.Args()
 
 	var commitFile string
+	var lintFile string
+
+	// "meteor lint <file>" checks a commit message against the config, e.g. from a commit-msg hook.
+	// resolve the path now, as we change directory to the git root below
+	if isSubcommand(args, LintCommand) {
+		path, err := lintFilePath(args)
+		if err != nil {
+			fail(ErrorString, err)
+		}
+		lintFile = path
+	}
 
 	// If we're operating in GIT_EDITOR="meteor --as-git-editor" mode, the first argument is the path (.git/COMMIT_EDITMSG)
 	// where we should write the git commit message, so we shift that from args before constructing the end-user command line
@@ -99,6 +127,30 @@ func main() {
 	config, err := loadConfig(AFS)
 	if err != nil {
 		fail(ErrorString, err)
+	}
+
+	if lintFile != "" {
+		runLint(config, lintFile)
+		return
+	}
+
+	// "meteor rules" prints the commit conventions from the config, e.g. for an agent to follow
+	if isSubcommand(args, RulesCommand) {
+		if len(args) != 1 {
+			fail("usage: meteor %s [--%s]", RulesCommand, JSONFlag)
+		}
+		runRules(config, os.Stdout)
+		return
+	}
+
+	if hasCommitFlags() {
+		runNonInteractive(config, args, commitFile)
+		return
+	}
+
+	if !isTerminal() {
+		leaveExistingMessage(commitFile)
+		return
 	}
 
 	theme := huh.ThemeCatppuccin()
@@ -143,6 +195,21 @@ func changeToGitRoot() {
 	if err := os.Chdir(gitRoot); err != nil {
 		fail("Could not change directory: %s", err)
 	}
+}
+
+// leaveExistingMessage is for when there's no terminal to run the wizard in. If git already has a message for the
+// commit (amending, rewording or squashing), the file is left as it is for git to use, otherwise meteor exits with an error
+func leaveExistingMessage(commitFile string) {
+	if commitFile != "" {
+		message, _, err := readCommitMessageFile(commitFile)
+		if err != nil {
+			fail(ErrorString, err)
+		}
+		if message != "" {
+			return
+		}
+	}
+	fail("meteor needs a terminal to run the wizard; pass --%s and --%s to commit without it (see meteor --help)", TypeFlag, MessageFlag)
 }
 
 // startCommit returns the commit to edit, and whether it's a new message from the wizard
@@ -460,6 +527,15 @@ func buildTrailers(config LoadConfigReturn, newCommit Commit) []cfg.Trailer {
 
 // buildMessage builds the commit message from the configured template
 func buildMessage(config LoadConfigReturn, newCommit Commit) string {
+	message, err := renderMessage(config, newCommit)
+	if err != nil {
+		fail(ErrorString, err)
+	}
+	return message
+}
+
+// renderMessage renders the configured template for the commit, using the ticket template if the commit has a board
+func renderMessage(config LoadConfigReturn, newCommit Commit) (string, error) {
 	var tmpl *template.Template
 	if hasBoard(newCommit.Board) {
 		tmpl = template.Must(template.New("message").Parse(config.MessageWithTicketTemplate))
@@ -468,9 +544,9 @@ func buildMessage(config LoadConfigReturn, newCommit Commit) string {
 	}
 	buf := new(bytes.Buffer)
 	if err := tmpl.Execute(buf, newCommit); err != nil {
-		fail(ErrorString, err)
+		return "", err
 	}
-	return buf.String()
+	return buf.String(), nil
 }
 
 // writeToClipboard writes a string to the clipboard

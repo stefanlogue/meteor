@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/alessio/shellescape"
+	"al.essio.dev/pkg/shellescape"
 )
 
 // getGitPath returns the path to the git executable if git is in PATH and returns an error if not
@@ -26,37 +27,43 @@ func findGitDir(gitPath string) (string, error) {
 	cmd := exec.Command(gitPath, "rev-parse", "--show-toplevel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf(string(out))
+		return "", errors.New(string(out))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-func checkBoardMatchesBranch(board string, msg string) bool {
+func checkBoardMatchesBranch(board, msg string) bool {
 	match, _ := regexp.MatchString(fmt.Sprintf(`(?i)%s-\d{1,}`, board), msg)
 	return match
 }
 
-// getGitTicketNumber returns the most recent ticket number from the current git branch
+// getGitTicketNumber returns the ticket number from the current git branch,
+// or failing that from the most recent commit mentioning the board
 func getGitTicketNumber(board string) string {
-	cmd := exec.Command("git", "branch", "--show-current")
+	if ticket := getBranchTicketNumber(board); ticket != "" {
+		return ticket
+	}
+	// #nosec G204 -- board is passed to git as a single argument, not through a shell
+	cmd := exec.Command("git", "log", "-1", "--grep", board, "--oneline", "--format=%s") // NOSONAR
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
-	match := checkBoardMatchesBranch(board, string(out))
-	if !match {
-		cmd = exec.Command("git", "log", "-1", "--grep", board, "--oneline", "--format=%s")
-		out, err = cmd.Output()
-		if err != nil {
-			return ""
-		}
-	}
-
-	ticket := getTicketNumberFromString(string(out), board)
-	return strings.TrimSpace(ticket)
+	return strings.TrimSpace(getTicketNumberFromString(string(out), board))
 }
 
-func getTicketNumberFromString(str string, sub string) string {
+// getBranchTicketNumber returns the ticket number for the board from the current git branch name,
+// or an empty string if the branch name doesn't have one
+func getBranchTicketNumber(board string) string {
+	cmd := exec.Command("git", "branch", "--show-current") // NOSONAR
+	out, err := cmd.Output()
+	if err != nil || !checkBoardMatchesBranch(board, string(out)) {
+		return ""
+	}
+	return strings.TrimSpace(getTicketNumberFromString(string(out), board))
+}
+
+func getTicketNumberFromString(str, sub string) string {
 	expr := fmt.Sprintf(`(?i).*((%s-)\d{1,})|(.*)`, sub)
 
 	re := regexp.MustCompile(expr)
@@ -154,8 +161,18 @@ func parseCommitMessage(contents, commentChar string) (string, string) {
 	return strings.TrimSpace(msg), strings.TrimSpace(body)
 }
 
-// getComitters returns a list of comitters from the git log
+// hasCommits reports whether the current branch has any commits yet
+func hasCommits() bool {
+	_, err := getOutput([]string{"rev-parse", "--verify", "--quiet", "HEAD"})
+	return err == nil
+}
+
+// getComitters returns a list of comitters from the git log,
+// or an empty list if the current branch doesn't have any commits yet
 func getComitters(osArgs []string) ([]string, error) {
+	if !hasCommits() {
+		return []string{}, nil
+	}
 	args := append([]string{"log", "--pretty=format:%an <%ae>"}, osArgs...)
 	getComitters, err := getOutput(args)
 	if err != nil {
@@ -174,7 +191,8 @@ func getComitters(osArgs []string) ([]string, error) {
 
 // commit commits the changes to git
 func commit(command []string) error {
-	cmd := exec.Command("git", command...)
+	// #nosec G204 -- the arguments are passed to git directly, not through a shell
+	cmd := exec.Command("git", command...) // NOSONAR
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -184,7 +202,8 @@ func commit(command []string) error {
 
 // getOutput returns the output of a git command
 func getOutput(command []string) ([]string, error) {
-	cmd := exec.Command("git", command...)
+	// #nosec G204 -- the arguments are passed to git directly, not through a shell
+	cmd := exec.Command("git", command...) // NOSONAR
 
 	var b []byte
 	buf := bytes.NewBuffer(b)

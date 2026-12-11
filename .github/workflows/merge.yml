@@ -5,47 +5,48 @@ on:
     branches:
       - main
 
+env:
+  SVU_VERSION: 3.4.4
+
 jobs:
   versioning:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # Tags pushed with the default GITHUB_TOKEN don't trigger other workflows,
+          # so push with the PAT to start the release workflow
           token: ${{ secrets.GH_PAT }}
 
-      - name: "Cache SVU binary"
-        if: ${{ github.event.head_commit.message != 'Automated version bump commit' }}
-        uses: actions/cache@v3
-        with:
-          path: /usr/bin/svu
-          key: svu-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            svu-${{ runner.os }}-
-
       - name: "Install SVU"
-        if: ${{ github.event.head_commit.message != 'Automated version bump commit' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f /usr/bin/svu ]; then
-            echo 'deb [trusted=yes] https://apt.fury.io/caarlos0/ /' | sudo tee /etc/apt/sources.list.d/caarlos0.list
-            sudo apt update
-            sudo apt install svu
-          fi
+          gh release download "v$SVU_VERSION" --repo caarlos0/svu --dir "$RUNNER_TEMP/svu" \
+            --pattern "svu_${SVU_VERSION}_linux_amd64.tar.gz" --pattern checksums.txt
+          cd "$RUNNER_TEMP/svu"
+          sha256sum --check --ignore-missing checksums.txt
+          tar -xzf "svu_${SVU_VERSION}_linux_amd64.tar.gz" svu
+          echo "$RUNNER_TEMP/svu" >> "$GITHUB_PATH"
 
       - name: Get current version and calculate next version
         id: getversion
-        if: ${{ github.event.head_commit.message != 'Automated version bump commit' }}
         run: |
           echo "currentversion=$(svu current --tag.prefix='')" >> $GITHUB_ENV
           echo "nextversion=$(svu next --tag.prefix='')" >> $GITHUB_ENV
 
       - name: Print versions
-        if: ${{ github.event.head_commit.message != 'Automated version bump commit' }}
         run: |
           echo "Current Version: ${{ env.currentversion }}"
           echo "Next Version: ${{ env.nextversion }}"
 
-      - uses: thejeff77/action-push-tag@v1.0.0
+      - name: Push tag
         if: ${{ env.nextversion != env.currentversion }}
-        with:
-          tag: v${{ env.nextversion }}
+        env:
+          TAG: v${{ env.nextversion }}
+        run: |
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "$TAG"

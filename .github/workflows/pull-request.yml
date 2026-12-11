@@ -11,11 +11,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: setup go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
-          go-version: 1.22.1
+          go-version-file: go.mod
       - name: Install dependencies
         run: go mod download
       - name: build
@@ -23,17 +23,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: setup go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
-          go-version: 1.22.1
+          go-version-file: go.mod
       - name: Install dependencies
         run: go mod download
       - name: test
         run: go test -coverprofile=cov.out ./...
       - name: Run Gosec Security Scanner
-        uses: securego/gosec@master
+        uses: securego/gosec@5eb1d104ef85ff2c905c877eb600e8c1dee33a22 # v2.30.0
         with:
           args: -no-fail -fmt=sonarqube -out report.json ./...
       # Secrets aren't available to pull requests from forks, so the Sonar scan itself runs in sonar.yml,

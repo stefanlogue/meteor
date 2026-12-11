@@ -4,8 +4,9 @@
   <h5>Meteor is a simple, highly customisable CLI tool that helps you to write <a href="https://www.conventionalcommits.org/">conventional commits</a> with git.</h5>
 </div>
 
-You can call `meteor` where you'd normally type `git commit`. All flags
-supported in `git commit` will still work.
+You can call `meteor` where you'd normally type `git commit`. Any `git commit`
+flags can still be passed after `--`, e.g. `meteor -- --amend`. Run
+`meteor --help` to see everything meteor can do.
 
 ![Demo](demos/demo-without-boards.gif)
 
@@ -65,6 +66,149 @@ straight to editing that message.
 git also uses its editor for things that aren't commit messages, like the
 `git rebase -i` todo list and `git tag -a` messages. meteor hands those over to
 your regular editor (`$VISUAL`, then `$EDITOR`, then `vi`).
+
+## Non-interactive use (scripts and AI agents)
+
+Pass the parts of the commit as flags to skip the wizard entirely, for use in
+scripts or by AI coding agents that can't drive an interactive prompt:
+
+```console
+meteor --type feat --scope api --message "add login" \
+       --body "Adds the login endpoint" \
+       --coauthor "Jane Doe <jane@example.com>"
+```
+
+| Flag | Description |
+| --- | --- |
+| `--type` | The commit type, e.g. `feat` (required) |
+| `--message` | The commit message, the `@message` part of the template (required) |
+| `--scope` | The scope of the changes |
+| `--body` | The commit body |
+| `--breaking` | Mark the commit as a breaking change |
+| `--ticket` | The ticket number, e.g. `COMP-123`, or `NONE` for no ticket |
+| `--coauthor` | A coauthor as `"Name <email>"`, can be repeated |
+| `--dry-run` | Print the commit message instead of committing |
+
+The flags are checked against your config: the type and scope must be ones
+you've configured (unless `allowCustomPrefixes` or `allowCustomScopes` are
+set), the ticket must belong to one of your boards, and the title and body
+must fit within your character limits. If something isn't valid, meteor exits
+with an error listing the valid options. The message is built from your
+message templates and the body is wrapped to `commitBodyLineLength`, just like
+in the wizard.
+
+When you have boards configured and don't pass `--ticket`, meteor uses the
+ticket in the current branch name (e.g. `COMP-123-add-login`), if there is one.
+Unlike the wizard, it doesn't look through previous commits for one.
+
+To pass flags to `git commit`, put them after `--`:
+
+```console
+meteor --type fix --message "handle empty input" -- --signoff
+```
+
+If meteor isn't running in a terminal and none of these flags are passed, it
+exits with an error instead of starting the wizard. When used as your git
+editor without a terminal, it keeps any message git already has (for example
+when amending, or during `git rebase -i`), and otherwise aborts the commit.
+
+## Showing the commit conventions
+
+`meteor rules` prints the commit conventions from your config for the current
+repo: the message format, types, scopes, boards, the ticket in the current
+branch name, character limits and coauthors. Pass `--json` to get them in a
+form that scripts and AI agents can read before committing with the flags
+above:
+
+```console
+$ meteor rules --json
+{
+  "messageFormat": "TYPE(SCOPE): MESSAGE",
+  "messageWithTicketFormat": "TICKET(SCOPE): <TYPE> MESSAGE",
+  "types": [
+    { "type": "feat", "description": "a new feature" },
+    { "type": "fix", "description": "a bug fix" }
+  ],
+  "allowCustomTypes": false,
+  "scopes": ["api", "ui"],
+  "allowCustomScopes": false,
+  "boards": ["COMP"],
+  "branchTicket": "COMP-123",
+  "commitTitleCharLimit": 48,
+  "commitBodyCharLimit": 0,
+  "commitBodyLineLength": 72,
+  "coauthors": ["Jane Doe <jane@example.com>"]
+}
+```
+
+`messageWithTicketFormat` and `branchTicket` are only included when you have
+boards configured, and when the branch name has a ticket in it. A
+`commitBodyCharLimit` or `commitBodyLineLength` of `0` means there's no limit.
+`allowCustomScopes` is `true` when you haven't configured any scopes, as any
+scope can be used.
+
+## Checking commit messages
+
+`meteor lint <file>` checks a commit message against your config, so you can
+enforce your conventions on commits that weren't made with meteor, including
+ones made by AI agents running `git commit -m`. Pass `-` to read the message
+from stdin.
+
+It checks that the title matches one of your message templates, that the type,
+scope and ticket are ones you've configured, and that the title and body fit
+within your character limits. Trailers like `Co-authored-by` don't count
+towards the body limit. Messages that git writes itself, such as merges,
+reverts and `fixup!` commits, are skipped.
+
+To check every commit, call it from a `commit-msg` hook, e.g. in
+`.git/hooks/commit-msg` (make sure the file is executable):
+
+```sh
+#!/bin/sh
+exec meteor lint "$1"
+```
+
+If the message doesn't follow your conventions, the commit is aborted with an
+error listing everything that needs fixing:
+
+```console
+$ git commit -m "feature(db): add login"
+The commit message doesn't follow this repo's commit conventions:
+  - type "feature" is not allowed; valid types: feat, fix, build, chore, ci, docs, perf, refactor, revert, style, test
+  - scope "db" is not allowed; valid scopes: api, ui
+```
+
+## Using meteor with AI agents
+
+AI coding agents can't use the wizard, but they can use everything above.
+To get an agent committing in line with your conventions:
+
+1. Tell it to use meteor by adding something like this to your `AGENTS.md`,
+   `CLAUDE.md` or other agent instructions:
+
+   ```markdown
+   ## Committing
+
+   Commit with `meteor` rather than `git commit -m`:
+
+   1. Run `meteor rules --json` to see the allowed types, scopes, boards and
+      limits for this repo.
+   2. Check the message with `--dry-run`, e.g.
+      `meteor --type feat --scope api --message "add login" --dry-run`,
+      adding `--body`, `--breaking`, `--ticket` and `--coauthor` as needed.
+   3. Run the same command without `--dry-run` to commit. Put any
+      `git commit` flags after `--`.
+   4. If meteor exits with an error, fix the values it lists and try again.
+
+   Run `meteor --help` for all the options.
+   ```
+
+2. Set up the [`commit-msg` hook](#checking-commit-messages), so that commits
+   the agent makes with `git commit` anyway still have to follow your
+   conventions.
+
+Agents that look at `meteor --help` before using it will find the same steps
+there.
 
 ## Customisation
 
