@@ -38,6 +38,7 @@ func (c *Config) LoadFile(filePath string) error {
 		return errors.New("no path provided")
 	}
 
+	// #nosec G304 -- reading the user's chosen config file is the point of this function
 	f, err := os.ReadFile(filePath)
 	if err != nil {
 		return fmt.Errorf("error opening file: %w", err)

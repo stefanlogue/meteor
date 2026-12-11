@@ -32,21 +32,22 @@ func findGitDir(gitPath string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func checkBoardMatchesBranch(board string, msg string) bool {
+func checkBoardMatchesBranch(board, msg string) bool {
 	match, _ := regexp.MatchString(fmt.Sprintf(`(?i)%s-\d{1,}`, board), msg)
 	return match
 }
 
 // getGitTicketNumber returns the most recent ticket number from the current git branch
 func getGitTicketNumber(board string) string {
-	cmd := exec.Command("git", "branch", "--show-current")
+	cmd := exec.Command("git", "branch", "--show-current") // NOSONAR
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
 	match := checkBoardMatchesBranch(board, string(out))
 	if !match {
-		cmd = exec.Command("git", "log", "-1", "--grep", board, "--oneline", "--format=%s")
+		// #nosec G204 -- board is passed to git as a single argument, not through a shell
+		cmd = exec.Command("git", "log", "-1", "--grep", board, "--oneline", "--format=%s") // NOSONAR
 		out, err = cmd.Output()
 		if err != nil {
 			return ""
@@ -57,7 +58,7 @@ func getGitTicketNumber(board string) string {
 	return strings.TrimSpace(ticket)
 }
 
-func getTicketNumberFromString(str string, sub string) string {
+func getTicketNumberFromString(str, sub string) string {
 	expr := fmt.Sprintf(`(?i).*((%s-)\d{1,})|(.*)`, sub)
 
 	re := regexp.MustCompile(expr)
@@ -185,7 +186,8 @@ func getComitters(osArgs []string) ([]string, error) {
 
 // commit commits the changes to git
 func commit(command []string) error {
-	cmd := exec.Command("git", command...)
+	// #nosec G204 -- the arguments are passed to git directly, not through a shell
+	cmd := exec.Command("git", command...) // NOSONAR
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -195,7 +197,8 @@ func commit(command []string) error {
 
 // getOutput returns the output of a git command
 func getOutput(command []string) ([]string, error) {
-	cmd := exec.Command("git", command...)
+	// #nosec G204 -- the arguments are passed to git directly, not through a shell
+	cmd := exec.Command("git", command...) // NOSONAR
 
 	var b []byte
 	buf := bytes.NewBuffer(b)
