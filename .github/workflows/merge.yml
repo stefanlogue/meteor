@@ -15,6 +15,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # Tags pushed with the default GITHUB_TOKEN don't trigger other workflows,
+          # so push with the PAT to start the release workflow
           token: ${{ secrets.GH_PAT }}
 
       - name: "Install SVU"
@@ -39,7 +41,12 @@ jobs:
           echo "Current Version: ${{ env.currentversion }}"
           echo "Next Version: ${{ env.nextversion }}"
 
-      - uses: thejeff77/action-push-tag@v1.0.0
+      - name: Push tag
         if: ${{ env.nextversion != env.currentversion }}
-        with:
-          tag: v${{ env.nextversion }}
+        env:
+          TAG: v${{ env.nextversion }}
+        run: |
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "$TAG"
