@@ -1,6 +1,8 @@
 module github.com/stefanlogue/meteor
 
-go 1.22.1
+go 1.26.0
+
+toolchain go1.27.5
 
 require (
 	github.com/alessio/shellescape v1.4.2
