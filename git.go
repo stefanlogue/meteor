@@ -156,7 +156,8 @@ func parseCommitMessage(contents, commentChar string) (string, string) {
 
 // hasCommits reports whether the current branch has any commits yet
 func hasCommits() bool {
-	return exec.Command("git", "rev-parse", "--verify", "--quiet", "HEAD").Run() == nil
+	_, err := getOutput([]string{"rev-parse", "--verify", "--quiet", "HEAD"})
+	return err == nil
 }
 
 // getComitters returns a list of comitters from the git log,
