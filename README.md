@@ -85,6 +85,7 @@ meteor --type feat --scope api --message "add login" \
 | `--scope` | The scope of the changes |
 | `--body` | The commit body |
 | `--breaking` | Mark the commit as a breaking change |
+| `--breaking-description` | Describe the breaking change in a `BREAKING-CHANGE` trailer, implies `--breaking` |
 | `--ticket` | The ticket number, e.g. `COMP-123`, or `NONE` for no ticket |
 | `--coauthor` | A coauthor as `"Name <email>"`, can be repeated |
 | `--dry-run` | Print the commit message instead of committing |
@@ -134,6 +135,7 @@ $ meteor rules --json
   "allowCustomScopes": false,
   "boards": ["COMP"],
   "branchTicket": "COMP-123",
+  "ticketTrailer": "Issue",
   "commitTitleCharLimit": 48,
   "commitBodyCharLimit": 0,
   "commitBodyLineLength": 72,
@@ -141,8 +143,9 @@ $ meteor rules --json
 }
 ```
 
-`messageWithTicketFormat` and `branchTicket` are only included when you have
-boards configured, and when the branch name has a ticket in it. A
+`messageWithTicketFormat` is only included when you have boards configured,
+`branchTicket` when the branch name has a ticket in it, and `ticketTrailer`
+when you have boards and a [ticket trailer](#trailers) configured. A
 `commitBodyCharLimit` or `commitBodyLineLength` of `0` means there's no limit.
 `allowCustomScopes` is `true` when you haven't configured any scopes, as any
 scope can be used.
@@ -195,7 +198,8 @@ To get an agent committing in line with your conventions:
       limits for this repo.
    2. Check the message with `--dry-run`, e.g.
       `meteor --type feat --scope api --message "add login" --dry-run`,
-      adding `--body`, `--breaking`, `--ticket` and `--coauthor` as needed.
+      adding `--body`, `--breaking` (or `--breaking-description` to say what
+      breaks), `--ticket` and `--coauthor` as needed.
    3. Run the same command without `--dry-run` to commit. Put any
       `git commit` flags after `--`.
    4. If meteor exits with an error, fix the values it lists and try again.
@@ -310,7 +314,8 @@ end of the commit message, in this order:
 - `BREAKING-CHANGE: <description>`: when you mark a commit as a breaking change,
 meteor asks you to describe it. Leave the description blank to skip the
 trailer. Passing `--skip-breaking-change` (`-b`) skips both the question and
-the trailer.
+the trailer. [Without the wizard](#non-interactive-use-scripts-and-ai-agents),
+pass the description with `--breaking-description`.
 - `<key>: <ticket>`: set `ticketTrailer` to the key you'd like the ticket
 number added under. This pairs well with a `messageWithTicketTemplate` that
 leaves out `@ticket`, if you'd rather keep the ticket out of the commit title:

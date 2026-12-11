@@ -71,8 +71,11 @@ func TestLintMessageAcceptsNonInteractiveCommits(t *testing.T) {
 	ticketTrailer.TicketTrailer = "Issue"
 	ticketTrailer.MessageWithTicketTemplate = mustConvertTemplate(t, "@type(@scope): @message")
 	ticketTrailer.CommitBodyCharLimit = 5
-	configs := []LoadConfigReturn{c, c, c, ticketTrailer}
-	flagSets = append(flagSets, commitFlags{Type: "feat", Message: "add login", Body: "short", Ticket: "COMP-12", Coauthors: []string{"Jane <jane@example.com>"}})
+	configs := []LoadConfigReturn{c, c, c, ticketTrailer, ticketTrailer}
+	flagSets = append(flagSets,
+		commitFlags{Type: "feat", Message: "add login", Body: "short", Ticket: "COMP-12", Coauthors: []string{"Jane <jane@example.com>"}},
+		commitFlags{Type: "feat", Message: "drop v1", Body: "short", BreakingDescription: "the v1 endpoints have been removed"},
+	)
 
 	for i, f := range flagSets {
 		c := configs[i]

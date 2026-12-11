@@ -60,6 +60,7 @@ func init() {
 	flag.StringVar(&flags.Scope, ScopeFlag, "", "the scope of the change, e.g. api")
 	flag.StringVar(&flags.Body, BodyFlag, "", "the commit body")
 	flag.BoolVar(&flags.IsBreaking, BreakingFlag, false, "mark the commit as a breaking change")
+	flag.StringVar(&flags.BreakingDescription, BreakingDescriptionFlag, "", "describe the breaking change in a BREAKING-CHANGE trailer, implies --breaking")
 	flag.StringVar(&flags.Ticket, TicketFlag, "", "the ticket number, e.g. COMP-123, or NONE for no ticket")
 	flag.StringArrayVar(&flags.Coauthors, CoauthorFlag, nil, `a coauthor as "Name <email>", can be repeated`)
 	flag.BoolVar(&flags.DryRun, DryRunFlag, false, "print the commit message instead of committing")

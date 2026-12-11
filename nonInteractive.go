@@ -14,27 +14,29 @@ import (
 )
 
 const (
-	TypeFlag     = "type"
-	ScopeFlag    = "scope"
-	MessageFlag  = "message"
-	BodyFlag     = "body"
-	BreakingFlag = "breaking"
-	TicketFlag   = "ticket"
-	CoauthorFlag = "coauthor"
-	DryRunFlag   = "dry-run"
-	noTicket     = "NONE"
+	TypeFlag                = "type"
+	ScopeFlag               = "scope"
+	MessageFlag             = "message"
+	BodyFlag                = "body"
+	BreakingFlag            = "breaking"
+	BreakingDescriptionFlag = "breaking-description"
+	TicketFlag              = "ticket"
+	CoauthorFlag            = "coauthor"
+	DryRunFlag              = "dry-run"
+	noTicket                = "NONE"
 )
 
 // commitFlags holds the parts of the commit passed on the command line, for use without the wizard
 type commitFlags struct {
-	Type       string
-	Scope      string
-	Message    string
-	Body       string
-	Ticket     string
-	Coauthors  []string
-	IsBreaking bool
-	DryRun     bool
+	Type                string
+	Scope               string
+	Message             string
+	Body                string
+	BreakingDescription string
+	Ticket              string
+	Coauthors           []string
+	IsBreaking          bool
+	DryRun              bool
 }
 
 var (
@@ -44,7 +46,7 @@ var (
 
 // hasCommitFlags reports whether any of the flags for building a commit without the wizard were passed
 func hasCommitFlags() bool {
-	for _, name := range []string{TypeFlag, ScopeFlag, MessageFlag, BodyFlag, BreakingFlag, TicketFlag, CoauthorFlag, DryRunFlag} {
+	for _, name := range []string{TypeFlag, ScopeFlag, MessageFlag, BodyFlag, BreakingFlag, BreakingDescriptionFlag, TicketFlag, CoauthorFlag, DryRunFlag} {
 		if util.IsFlagPassed(name) {
 			return true
 		}
@@ -109,13 +111,16 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 		return Commit{}, err
 	}
 
+	// describing a breaking change makes the commit a breaking change, without --breaking needing to be passed too
+	breakingDescription := strings.TrimSpace(f.BreakingDescription)
 	newCommit := Commit{
-		Board:            board,
-		TicketNumber:     ticket,
-		Type:             f.Type,
-		Scope:            f.Scope,
-		Message:          f.Message,
-		IsBreakingChange: f.IsBreaking,
+		Board:                     board,
+		TicketNumber:              ticket,
+		Type:                      f.Type,
+		Scope:                     f.Scope,
+		Message:                   f.Message,
+		IsBreakingChange:          f.IsBreaking || breakingDescription != "",
+		BreakingChangeDescription: breakingDescription,
 	}
 	newCommit.Message, err = renderMessage(config, newCommit)
 	if err != nil {
