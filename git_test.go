@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -94,6 +95,43 @@ func TestRunFallbackEditor(t *testing.T) {
 		t.Fatalf("expected no error, got %s", err)
 	}
 	assertEqualStrings(t, "edited\n", string(got))
+}
+
+func TestGetComitters(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, "init", "--quiet", dir)
+	t.Setenv("GIT_DIR", filepath.Join(dir, ".git"))
+	t.Setenv("GIT_WORK_TREE", dir)
+
+	t.Run("no commits yet", func(t *testing.T) {
+		got, err := getComitters([]string{})
+		if err != nil {
+			t.Fatalf("expected no error, got %s", err)
+		}
+		if len(got) != 0 {
+			t.Errorf("expected no comitters, got %v", got)
+		}
+	})
+
+	t.Run("with commits", func(t *testing.T) {
+		runGit(t, "-c", "user.name=Jane Doe", "-c", "user.email=jane@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "init")
+
+		got, err := getComitters([]string{})
+		if err != nil {
+			t.Fatalf("expected no error, got %s", err)
+		}
+		if len(got) != 1 {
+			t.Fatalf("expected 1 comitter, got %v", got)
+		}
+		assertEqualStrings(t, "Jane Doe <jane@example.com>", got[0])
+	})
+}
+
+func runGit(t testing.TB, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v failed: %s\n%s", args, err, out)
+	}
 }
 
 func TestParseCommitMessage(t *testing.T) {
