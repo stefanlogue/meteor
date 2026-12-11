@@ -33,7 +33,7 @@ jobs:
       - name: test
         run: go test -coverprofile=cov.out ./...
       - name: Run Gosec Security Scanner
-        uses: securego/gosec@master
+        uses: securego/gosec@v2.30.0
         with:
           args: -no-fail -fmt=sonarqube -out report.json ./...
       # Secrets aren't available to pull requests from forks, so the Sonar scan itself runs in sonar.yml,
