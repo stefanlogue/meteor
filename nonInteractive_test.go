@@ -36,6 +36,9 @@ func TestBuildCommitFromFlags(t *testing.T) {
 	bodyLimit.CommitBodyCharLimit = 10
 	wrapped := testConfig()
 	wrapped.CommitBodyLineLength = 20
+	ticketTrailer := withBoards(testConfig(), "COMP")
+	ticketTrailer.TicketTrailer = "Issue"
+	ticketTrailer.MessageWithTicketTemplate = defaultMessageTemplate
 
 	cases := []struct {
 		Desc         string
@@ -72,6 +75,8 @@ func TestBuildCommitFromFlags(t *testing.T) {
 		{Desc: "it should wrap the body", config: wrapped, flags: commitFlags{Type: "feat", Message: "x", Body: "one two three four five six"}, wantMsg: "feat: x", wantBody: "one two three four\nfive six"},
 		{Desc: "it should add coauthor trailers", config: testConfig(), flags: commitFlags{Type: "feat", Message: "x", Body: "details", Coauthors: []string{"Jane <jane@example.com>", "John Doe <john@example.com>"}}, wantMsg: "feat: x", wantBody: "details\n\nCo-authored-by: Jane <jane@example.com>\nCo-authored-by: John Doe <john@example.com>"},
 		{Desc: "it should add coauthor trailers without a body", config: testConfig(), flags: commitFlags{Type: "feat", Message: "x", Coauthors: []string{"Jane <jane@example.com>"}}, wantMsg: "feat: x", wantBody: "Co-authored-by: Jane <jane@example.com>"},
+		{Desc: "it should add the ticket as a trailer before coauthors", config: ticketTrailer, flags: commitFlags{Type: "feat", Message: "x", Ticket: "COMP-12", Coauthors: []string{"Jane <jane@example.com>"}}, wantMsg: "feat: x", wantBody: "Issue: COMP-12\nCo-authored-by: Jane <jane@example.com>"},
+		{Desc: "it should add the ticket from the branch as a trailer", config: ticketTrailer, flags: commitFlags{Type: "feat", Message: "x", Body: "details"}, branchTicket: func(string) string { return "COMP-7" }, wantMsg: "feat: x", wantBody: "details\n\nIssue: COMP-7"},
 		{Desc: "it should reject a malformed coauthor", config: testConfig(), flags: commitFlags{Type: "feat", Message: "x", Coauthors: []string{"jane@example.com"}}, wantErr: `coauthor "jane@example.com" must be in the form "Name <email>"`},
 	}
 

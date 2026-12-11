@@ -10,6 +10,7 @@ import (
 
 	"github.com/mattn/go-isatty"
 	"github.com/stefanlogue/meteor/internal/util"
+	cfg "github.com/stefanlogue/meteor/pkg/config"
 )
 
 const (
@@ -132,14 +133,11 @@ func buildCommitFromFlags(config LoadConfigReturn, f commitFlags, branchTicket f
 		body = wordWrap(body, config.CommitBodyLineLength)
 	}
 
-	trailers, err := buildCoauthorTrailers(f.Coauthors)
-	if err != nil {
+	if err := validateCoauthors(f.Coauthors); err != nil {
 		return Commit{}, err
 	}
-	if trailers != "" {
-		body = strings.TrimSpace(body + "\n\n" + trailers)
-	}
-	newCommit.Body = body
+	newCommit.Coauthors = f.Coauthors
+	newCommit.Body = cfg.AppendTrailers(body, buildTrailers(config, newCommit))
 
 	return newCommit, nil
 }
@@ -217,14 +215,12 @@ func configuredBoards(config LoadConfigReturn) []string {
 	return boards
 }
 
-// buildCoauthorTrailers returns a Co-authored-by trailer for each coauthor, which must be in the form "Name <email>"
-func buildCoauthorTrailers(coauthors []string) (string, error) {
-	var trailers []string
+// validateCoauthors checks each coauthor is in the form "Name <email>"
+func validateCoauthors(coauthors []string) error {
 	for _, coauthor := range coauthors {
 		if !coauthorRegex.MatchString(coauthor) {
-			return "", fmt.Errorf(`coauthor %q must be in the form "Name <email>"`, coauthor)
+			return fmt.Errorf(`coauthor %q must be in the form "Name <email>"`, coauthor)
 		}
-		trailers = append(trailers, "Co-authored-by: "+coauthor)
 	}
-	return strings.Join(trailers, "\n"), nil
+	return nil
 }
