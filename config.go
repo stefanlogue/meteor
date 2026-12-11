@@ -25,6 +25,7 @@ type LoadConfigReturn struct {
 	MessageWithTicketTemplate string
 	SelectablePrefixes        []huh.Option[string]
 	Prefixes                  []string
+	PrefixList                config.Prefixes
 	Coauthors                 []huh.Option[string]
 	Boards                    []huh.Option[string]
 	Scopes                    []huh.Option[string]
@@ -48,6 +49,7 @@ func loadConfig(fs afero.Fs) (LoadConfigReturn, error) {
 			MessageWithTicketTemplate: defaultMessageWithTicketTemplate,
 			SelectablePrefixes:        config.DefaultSelectablePrefixes,
 			Prefixes:                  config.DefaultPrefixes,
+			PrefixList:                config.DefaultPrefixList,
 			CommitTitleCharLimit:      defaultCommitTitleCharLimit,
 			CommitBodyCharLimit:       defaultCommitBodyCharLimit,
 			CommitBodyLineLength:      defaultCommitBodyLineLength,
@@ -135,6 +137,7 @@ func loadConfig(fs afero.Fs) (LoadConfigReturn, error) {
 		MessageWithTicketTemplate: messageWithTicketTemplate,
 		SelectablePrefixes:        c.Prefixes.Options(),
 		Prefixes:                  c.Prefixes.Strings(),
+		PrefixList:                c.Prefixes.List(),
 		Coauthors:                 c.Coauthors.Options(),
 		Boards:                    c.Boards.Options(),
 		Scopes:                    c.Scopes.Options(),
