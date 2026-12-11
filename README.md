@@ -111,6 +111,41 @@ exits with an error instead of starting the wizard. When used as your git
 editor without a terminal, it keeps any message git already has (for example
 when amending, or during `git rebase -i`), and otherwise aborts the commit.
 
+## Showing the commit conventions
+
+`meteor rules` prints the commit conventions from your config for the current
+repo: the message format, types, scopes, boards, the ticket in the current
+branch name, character limits and coauthors. Pass `--json` to get them in a
+form that scripts and AI agents can read before committing with the flags
+above:
+
+```console
+$ meteor rules --json
+{
+  "messageFormat": "TYPE(SCOPE): MESSAGE",
+  "messageWithTicketFormat": "TICKET(SCOPE): <TYPE> MESSAGE",
+  "types": [
+    { "type": "feat", "description": "a new feature" },
+    { "type": "fix", "description": "a bug fix" }
+  ],
+  "allowCustomTypes": false,
+  "scopes": ["api", "ui"],
+  "allowCustomScopes": false,
+  "boards": ["COMP"],
+  "branchTicket": "COMP-123",
+  "commitTitleCharLimit": 48,
+  "commitBodyCharLimit": 0,
+  "commitBodyLineLength": 72,
+  "coauthors": ["Jane Doe <jane@example.com>"]
+}
+```
+
+`messageWithTicketFormat` and `branchTicket` are only included when you have
+boards configured, and when the branch name has a ticket in it. A
+`commitBodyCharLimit` or `commitBodyLineLength` of `0` means there's no limit.
+`allowCustomScopes` is `true` when you haven't configured any scopes, as any
+scope can be used.
+
 ## Checking commit messages
 
 `meteor lint <file>` checks a commit message against your config, so you can

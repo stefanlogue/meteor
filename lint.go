@@ -34,9 +34,9 @@ var (
 	trailerRegex       = regexp.MustCompile(`^([A-Za-z0-9-]+|BREAKING CHANGE): \S`)
 )
 
-// isLintCommand reports whether meteor was run as "meteor lint", rather than being passed "lint" for git after "--"
-func isLintCommand(args []string) bool {
-	return len(args) > 0 && args[0] == LintCommand && flag.CommandLine.ArgsLenAtDash() != 0
+// isSubcommand reports whether meteor was run as "meteor <name>", rather than being passed the name for git after "--"
+func isSubcommand(args []string, name string) bool {
+	return len(args) > 0 && args[0] == name && flag.CommandLine.ArgsLenAtDash() != 0
 }
 
 // lintFilePath returns the absolute path of the commit message file passed to "meteor lint",
@@ -99,10 +99,10 @@ func lintMessage(config LoadConfigReturn, contents, commentChar string) []error 
 // The ticket template is tried first when boards are configured, as a title with a ticket can also match the other template
 func lintTitle(config LoadConfigReturn, title string) []error {
 	templates := []string{config.MessageTemplate, config.MessageWithTicketTemplate}
-	formats := []string{describeTemplate(config.MessageTemplate)}
+	formats := []string{fmt.Sprintf("%q", describeTemplate(config.MessageTemplate))}
 	if len(config.Boards) > 0 {
 		templates = []string{config.MessageWithTicketTemplate, config.MessageTemplate}
-		formats = append(formats, describeTemplate(config.MessageWithTicketTemplate))
+		formats = append(formats, fmt.Sprintf("%q", describeTemplate(config.MessageWithTicketTemplate)))
 	}
 
 	var firstErrs []error
@@ -183,7 +183,7 @@ func templateRegexp(tmpl string) (*regexp.Regexp, error) {
 	return regexp.Compile(pattern.String())
 }
 
-// describeTemplate returns the format a message template produces, for showing in errors, e.g. "TYPE(SCOPE): MESSAGE"
+// describeTemplate returns the format a message template produces, for showing to people and agents, e.g. "TYPE(SCOPE): MESSAGE"
 func describeTemplate(tmpl string) string {
 	description, err := renderMessage(LoadConfigReturn{MessageTemplate: tmpl}, Commit{
 		Type:         "TYPE",
@@ -194,7 +194,7 @@ func describeTemplate(tmpl string) string {
 	if err != nil {
 		return tmpl
 	}
-	return fmt.Sprintf("%q", description)
+	return description
 }
 
 // noBranchTicket never finds a ticket, for checking tickets without falling back to the one in the branch name

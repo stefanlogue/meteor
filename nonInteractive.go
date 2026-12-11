@@ -179,12 +179,7 @@ func validateBodyLength(config LoadConfigReturn, body string) error {
 // resolveTicket returns the board and ticket number for the commit: the ticket passed on the command line,
 // or one from the current branch name for any of the configured boards
 func resolveTicket(config LoadConfigReturn, ticket string, branchTicket func(board string) string) (string, string, error) {
-	var boards []string
-	for _, option := range config.Boards {
-		if option.Value != noTicket {
-			boards = append(boards, option.Value)
-		}
-	}
+	boards := configuredBoards(config)
 
 	if strings.EqualFold(ticket, noTicket) {
 		return "", "", nil
@@ -209,6 +204,17 @@ func resolveTicket(config LoadConfigReturn, ticket string, branchTicket func(boa
 		}
 	}
 	return "", "", fmt.Errorf("ticket %q doesn't match a configured board; valid boards: %s", ticket, strings.Join(boards, ", "))
+}
+
+// configuredBoards returns the boards in the config, apart from NONE, which means a commit without a ticket
+func configuredBoards(config LoadConfigReturn) []string {
+	var boards []string
+	for _, option := range config.Boards {
+		if option.Value != noTicket {
+			boards = append(boards, option.Value)
+		}
+	}
+	return boards
 }
 
 // buildCoauthorTrailers returns a Co-authored-by trailer for each coauthor, which must be in the form "Name <email>"

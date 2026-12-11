@@ -184,3 +184,25 @@ func TestDefaultPrefixes_MatchesSelectablePrefixes(t *testing.T) {
 		}
 	}
 }
+
+func TestPrefixes_List(t *testing.T) {
+	custom := Prefixes{{T: "custom", D: "a custom prefix"}}
+
+	if got := (&Prefixes{}).List(); len(got) != len(DefaultPrefixList) || got[0].T != "feat" || got[0].D != "a new feature" {
+		t.Errorf("List() with no prefixes = %v, want the defaults", got)
+	}
+	if got := custom.List(); len(got) != 1 || got[0].T != "custom" {
+		t.Errorf("List() = %v, want %v", got, custom)
+	}
+}
+
+func TestDefaultPrefixes_MatchList(t *testing.T) {
+	for i, prefix := range DefaultPrefixList {
+		if DefaultPrefixes[i] != prefix.T {
+			t.Errorf("DefaultPrefixes[%d] = %q, want %q", i, DefaultPrefixes[i], prefix.T)
+		}
+		if want := prefix.T + " - " + prefix.D; DefaultSelectablePrefixes[i].Key != want {
+			t.Errorf("DefaultSelectablePrefixes[%d] = %q, want %q", i, DefaultSelectablePrefixes[i].Key, want)
+		}
+	}
+}

@@ -60,6 +60,7 @@ func init() {
 	flag.StringVar(&flags.Ticket, TicketFlag, "", "ticket number, e.g. COMP-123, or NONE; defaults to the one in the branch name (skips the wizard)")
 	flag.StringArrayVar(&flags.Coauthors, CoauthorFlag, nil, `coauthor as "Name <email>", can be repeated (skips the wizard)`)
 	flag.BoolVar(&flags.DryRun, DryRunFlag, false, "print the commit message instead of committing (skips the wizard)")
+	flag.BoolVar(&jsonOutput, JSONFlag, false, `print the output of "meteor rules" as JSON`)
 	flag.Parse()
 	if util.IsFlagPassed("version") {
 		fmt.Printf("meteor version %s\n", version)
@@ -88,7 +89,7 @@ func main() {
 
 	// "meteor lint <file>" checks a commit message against the config, e.g. from a commit-msg hook.
 	// resolve the path now, as we change directory to the git root below
-	if isLintCommand(args) {
+	if isSubcommand(args, LintCommand) {
 		path, err := lintFilePath(args)
 		if err != nil {
 			fail(ErrorString, err)
@@ -141,6 +142,15 @@ func main() {
 
 	if lintFile != "" {
 		runLint(config, lintFile)
+		return
+	}
+
+	// "meteor rules" prints the commit conventions from the config, e.g. for an agent to follow
+	if isSubcommand(args, RulesCommand) {
+		if len(args) != 1 {
+			fail("usage: meteor %s [--%s]", RulesCommand, JSONFlag)
+		}
+		runRules(config, os.Stdout)
 		return
 	}
 
